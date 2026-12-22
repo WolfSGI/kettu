@@ -93,9 +93,6 @@ class Language:
             mine.script == theirs.script
         )
 
-    def match(self, other: Union[str, 'Language']) -> bool:
-        return self.match_level(other) > 0
-
     def match_level(self, other: Union[str, 'Language']) -> int:
         """How precisely this range matches a language, 0 being no match.
 
@@ -118,6 +115,9 @@ class Language:
             return 2
         return 0
 
+    def match(self, other: Union[str, 'Language']) -> bool:
+        return self.match_level(other) > 0
+
 
 class Languages(tuple[Language, ...]):
 
@@ -130,10 +130,6 @@ class Languages(tuple[Language, ...]):
         return ','.join((lang.as_header() for lang in self))
 
     @classmethod
-    def caster(cls, value: str):
-        return cls.from_string(value).as_header()
-
-    @classmethod
     def from_string(cls, header: str):
         langs = [
             Language.from_string(value.strip())
@@ -143,13 +139,9 @@ class Languages(tuple[Language, ...]):
             raise ValueError()
         return cls(langs)
 
-    def quality_of(self, candidate: str | Language) -> float:
-        """Quality of a candidate, 0 meaning "not acceptable".
-
-        The most precise range takes precedence.
-        """
-        accepted, _ = self._range_for(candidate)
-        return accepted.quality if accepted is not None else 0.0
+    @classmethod
+    def caster(cls, value: str):
+        return cls.from_string(value).as_header()
 
     def _range_for(
             self, candidate: str | Language) -> tuple[Language | None, int]:
@@ -164,6 +156,27 @@ class Languages(tuple[Language, ...]):
             if level > best_level:
                 best, best_level = accepted, level
         return best, best_level
+
+    def quality_of(self, candidate: str | Language) -> float:
+        """Quality of a candidate, 0 meaning "not acceptable".
+
+        The most precise range takes precedence.
+        """
+        accepted, _ = self._range_for(candidate)
+        return accepted.quality if accepted is not None else 0.0
+
+    def _select(self, ranges):
+        """Preferred candidate, along with the range that accepted it."""
+        for accepted in self:
+            if not accepted.quality:
+                break  # sorted by quality: only exclusions remain.
+            matches = [
+                (level, candidate) for candidate, lang, level in ranges
+                if lang is accepted
+            ]
+            if matches:
+                return max(matches, key=lambda match: match[0])[1], accepted
+        return None, None
 
     def negotiate(
             self,
@@ -205,16 +218,3 @@ class Languages(tuple[Language, ...]):
                 if variant.is_variant_of(lang):
                     return candidate
         return choice
-
-    def _select(self, ranges):
-        """Preferred candidate, along with the range that accepted it."""
-        for accepted in self:
-            if not accepted.quality:
-                break  # sorted by quality: only exclusions remain.
-            matches = [
-                (level, candidate) for candidate, lang, level in ranges
-                if lang is accepted
-            ]
-            if matches:
-                return max(matches, key=lambda match: match[0])[1], accepted
-        return None, None

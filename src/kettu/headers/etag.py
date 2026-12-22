@@ -5,6 +5,11 @@ class ETag(NamedTuple):
     value: str
     weak: bool = False
 
+    def as_header(self) -> str:
+        if self.weak:
+            return f'W/"{self.value}"'
+        return f'"{self.value}"'
+
     def __str__(self):
         return self.as_header()
 
@@ -28,11 +33,6 @@ class ETag(NamedTuple):
 
     def compare(self, other: 'ETag') -> bool:
         return self.value == other.value and not (self.weak or other.weak)
-
-    def as_header(self) -> str:
-        if self.weak:
-            return f'W/"{self.value}"'
-        return f'"{self.value}"'
 
     @classmethod
     def caster(cls, value: "str | ETag"):

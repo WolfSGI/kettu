@@ -8,8 +8,12 @@ from email.utils import parsedate_to_datetime
 
 # Borrowed from Sanic
 # CGI parse header is deprecated.
-_token, _quoted = r"([\w!#$%&'*+\-.^_`|~]+)", r'"([^"]*)"'
+_token = r"([\w!#$%&'*+\-.^_`|~]+)"
+_quoted = r'"((?:[^"\\]|\\.)*)"'
 _param = re.compile(rf";\s*{_token}=(?:{_token}|{_quoted})", re.ASCII)
+_is_token = re.compile(_token, re.ASCII).fullmatch
+_escaped = re.compile(r'\\(["\\])')
+_newline = re.compile(r"\r\n|\r|\n")
 
 
 # Safe characters
@@ -24,6 +28,19 @@ def dequote(value: str) -> str:
     if (len(value) >= 2 and value[0] == value[-1]) and value.startswith('"'):
         return value[1:-1]
     return value
+
+
+def quote_parameter(value: str) -> str:
+    """Serialize a header parameter value, with quotes only if needed.
+
+    This is the reverse operation of the parsing done by `parse_header`.
+    """
+    if _is_token(value):
+        return value
+    value = value.replace("\\", "\\\\").replace('"', '\\"')
+    # A raw newline would allow a header injection.
+    value = _newline.sub("%0D%0A", value)
+    return f'"{value}"'
 
 
 def encode_uri(value: str):
@@ -47,7 +64,9 @@ def parse_header(value: str) -> tuple[str, dict[str, str]]:
         options = {}
     else:
         options = {
-            m.group(1).lower(): (m.group(2) or m.group(3))
+            m.group(1).lower(): (
+                m.group(2) or _escaped.sub(r"\1", m.group(3))
+            )
             .replace("%22", '"')
             .replace("%0D%0A", "\n")
             for m in _param.finditer(value[pos:])

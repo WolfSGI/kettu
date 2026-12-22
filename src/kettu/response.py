@@ -108,17 +108,6 @@ class ResponseHeaders(MutableMapping[str, str]):
     def __repr__(self):
         return f"<{self.__class__.__name__}: [{len(self)}]>"
 
-    def __eq__(self, other):
-        # items() can yield several Set-Cookie pairs: the inherited
-        # comparison casts it to a dict and would only keep the last one.
-        if not isinstance(other, Mapping):
-            return NotImplemented
-        items = list(self.items())
-        others = list(other.items())
-        return len(items) == len(others) and all(
-            item in others for item in items
-        )
-
     def __getitem__(self, name: str):
         return self._headers[name.title()]
 
@@ -181,3 +170,14 @@ class ResponseHeaders(MutableMapping[str, str]):
                 yield "Set-Cookie", value
         if self._links:
             yield "Link", self._links.as_header()
+
+    def __eq__(self, other):
+        # items() can yield several Set-Cookie pairs: the inherited
+        # comparison casts it to a dict and would only keep the last one.
+        if not isinstance(other, Mapping):
+            return NotImplemented
+        items = list(self.items())
+        others = list(other.items())
+        return len(items) == len(others) and all(
+            item in others for item in items
+        )

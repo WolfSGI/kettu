@@ -3,7 +3,7 @@ from typing import Mapping, Any, Sequence
 from frozendict import frozendict
 from kettu.headers.constants import WEIGHT, Specificity
 from kettu.types import MIMEType
-from kettu.headers.utils import parse_header
+from kettu.headers.utils import parse_header, quote_parameter
 
 
 class ContentType:
@@ -21,12 +21,6 @@ class ContentType:
         self.options = options
 
     @classmethod
-    def caster(cls, value: "str | ContentType"):
-        if isinstance(value, ContentType):
-            return value.as_header()
-        return cls.from_string(value).as_header()
-
-    @classmethod
     def from_string(cls, value: str):
         mimetype, params = parse_header(value)
         return cls(
@@ -36,8 +30,15 @@ class ContentType:
 
     def as_header(self) -> str:
         return self.mimetype + "".join(
-            f";{k}={v}" for k, v in sorted(self.options.items())
+            f";{k}={quote_parameter(v)}"
+            for k, v in sorted(self.options.items())
         )
+
+    @classmethod
+    def caster(cls, value: "str | ContentType"):
+        if isinstance(value, ContentType):
+            return value.as_header()
+        return cls.from_string(value).as_header()
 
     def __bool__(self):
         return bool(self.mimetype)
@@ -49,7 +50,7 @@ class ContentType:
         if isinstance(other, ContentType):
             return (
                 self.mimetype == other.mimetype and
-                self.options == self.options
+                self.options == other.options
             )
         if isinstance(other, str):
             return self.mimetype == other
@@ -119,17 +120,6 @@ class MediaType(ContentType):
     def caster(cls, value: str):
         return cls.from_string(value).as_header()
 
-    def as_header(self):
-        return self.mimetype + "".join(
-            f";{k}={v}" for k, v in sorted(self.options.items())
-        )
-
-    def __eq__(self, other: Any) -> bool:
-        if isinstance(other, str):
-            return self.mimetype == other
-        if isinstance(other, ContentType):
-            return self.mimetype == self.mimetype
-
     def __lt__(self, other: Any) -> bool:
         if isinstance(other, MediaType):
             if self.quality == other.quality:
@@ -158,10 +148,6 @@ class Accept(tuple[MediaType, ...]):
         return ','.join((media.as_header() for media in self))
 
     @classmethod
-    def caster(cls, value: str):
-        return cls.from_string(value).as_header()
-
-    @classmethod
     def from_string(cls, header: str):
         medias = [
             MediaType.from_string(value)
@@ -171,13 +157,9 @@ class Accept(tuple[MediaType, ...]):
             raise ValueError()
         return cls(medias)
 
-    def quality_of(self, candidate: str | MediaType) -> float:
-        """Quality of a candidate, 0 meaning "not acceptable".
-
-        RFC 9110 § 12.5.1 : the most specific range takes precedence.
-        """
-        accepted = self._range_for(candidate)
-        return accepted.quality if accepted is not None else 0.0
+    @classmethod
+    def caster(cls, value: str):
+        return cls.from_string(value).as_header()
 
     def _range_for(self, candidate: str | MediaType) -> MediaType | None:
         return max(
@@ -185,6 +167,14 @@ class Accept(tuple[MediaType, ...]):
             key=lambda media: media.specificity,
             default=None
         )
+
+    def quality_of(self, candidate: str | MediaType) -> float:
+        """Quality of a candidate, 0 meaning "not acceptable".
+
+        RFC 9110 § 12.5.1 : the most specific range takes precedence.
+        """
+        accepted = self._range_for(candidate)
+        return accepted.quality if accepted is not None else 0.0
 
     def negotiate(self, supported: Sequence[str | MediaType]):
         """Return the preferred candidate or None if none is acceptable.

@@ -1,5 +1,5 @@
 import pytest
-from kettu.headers import Accept
+from kettu.headers import Accept, ContentType, MediaType
 
 
 def test_accept():
@@ -75,3 +75,15 @@ def test_supported_order_settles_ties():
     accept = Accept.from_string('*/*')
     assert accept.negotiate(('text/plain', 'text/html')) == 'text/plain'
     assert accept.negotiate(()) is None
+
+
+def test_mediatype_equality():
+    html = MediaType.from_string('text/html')
+    assert html == MediaType.from_string('text/html')
+    assert html != MediaType.from_string('image/png')
+    assert html != MediaType.from_string('text/html;level=1')
+    assert html == ContentType.from_string('text/html')
+    assert html != ContentType.from_string('image/png')
+    assert html == 'text/html'
+    assert html != 'image/png'
+    assert (html == 3) is False

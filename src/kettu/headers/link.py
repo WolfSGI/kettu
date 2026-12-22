@@ -38,31 +38,25 @@ class Link:
         self.crossorigin = crossorigin
         self.extensions = extensions or None
 
-    def __eq__(self, other: 'Link'):
-        return (
-            self.target == other.target,
-            self.rel == other.rel,
-            self.title == other.title,
-            self.title_star == other.title_star,
-            self.anchor == other.anchor,
-            self.hreflang == other.hreflang,
-            self.type_hint == other.type_hint,
-            self.crossorigin == other.crossorigin,
-            self.extensions == other.extensions
+    def __eq__(self, other):
+        if not isinstance(other, Link):
+            return NotImplemented
+        return all(
+            getattr(self, name) == getattr(other, name)
+            for name in self.__slots__
         )
 
     def __hash__(self):
-        return (
-            hash(self.target),
-            hash(self.rel),
-            hash(self.title),
-            hash(self.title_star),
-            hash(self.anchor),
-            hash(self.hreflang),
-            hash(self.type_hint),
-            hash(self.crossorigin),
-            hash(self.extensions)
-        )
+        # hreflang and extensions are left out: they can be unhashable.
+        return hash((
+            self.target,
+            self.rel,
+            self.title,
+            self.title_star,
+            self.anchor,
+            self.type_hint,
+            self.crossorigin,
+        ))
 
     @classmethod
     def from_string(cls, value):
