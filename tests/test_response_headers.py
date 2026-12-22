@@ -165,6 +165,35 @@ def test_response_cookies():
     assert list(headers) == []
 
 
+def test_multiple_cookies_are_not_folded():
+    headers = ResponseHeaders({'X-Header': 'test'})
+    headers.cookies.set('a', 'b')
+    headers.cookies.set('c', 'd')
+    assert list(headers.items()) == [
+        ('X-Header', 'test'),
+        ('Set-Cookie', 'a=b; Path=/'),
+        ('Set-Cookie', 'c=d; Path=/'),
+    ]
+    # Still a single header name.
+    assert list(headers) == ['X-Header', 'Set-Cookie']
+    assert len(headers) == 2
+
+
+def test_headers_equality_with_cookies():
+    first = ResponseHeaders()
+    first.cookies.set('a', 'b')
+    first.cookies.set('c', 'd')
+
+    second = ResponseHeaders()
+    second.cookies.set('c', 'd')
+    second.cookies.set('a', 'b')
+    assert first == second
+
+    second.cookies.set('a', 'other')
+    assert first != second
+    assert first != {'Set-Cookie': 'c=d; Path=/'}
+
+
 def test_headers_init():
     """Coalescence of headers does NOT garanty order of headers.
     It garanties the order of the header values, though.

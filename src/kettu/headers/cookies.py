@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from biscuits import Cookie, parse
 
 
@@ -11,5 +12,10 @@ class Cookies(dict[str, Cookie]):
     def from_string(value: str) -> "Cookies":
         return parse(value)
 
-    def as_header(self) -> str:
-        return ",".join(str(c) for c in self.values())
+    def as_headers(self) -> Iterator[str]:
+        """Yield one Set-Cookie value per cookie.
+
+        Set-Cookie can't be folded into a single header (RFC 6265 § 3).
+        """
+        for cookie in self.values():
+            yield str(cookie)
