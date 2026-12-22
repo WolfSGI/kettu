@@ -1,6 +1,7 @@
 import typing as t
 from io import BytesIO
 from multifruits import Parser, extract_filename, parse_content_disposition
+from kettu.headers.content_type import ContentType
 
 
 class Multipart:
@@ -8,11 +9,11 @@ class Multipart:
 
     __slots__ = (
         "form",
-        "files",
         "_parser",
         "_current",
         "_current_headers",
         "_current_params",
+        "_current_charset",
     )
 
     def __init__(self, content_type: str):
@@ -26,38 +27,54 @@ class Multipart:
         self._current_headers = {}
 
     def on_header(self, field: bytes, value: bytes):
-        self._current_headers[field] = value
+        # Header names are case-insensitive.
+        self._current_headers[field.lower()] = value
 
     def on_headers_complete(self):
         disposition_type, params = parse_content_disposition(
-            self._current_headers.get(b"Content-Disposition")
+            self._current_headers.get(b"content-disposition", b"")
         )
         if not disposition_type:
             raise ValueError("Content-Disposition is missing.")
 
         self._current_params = params
-        if b"Content-Type" in self._current_headers:
+        # RFC 7578 § 4.4 : text/plain is the default.
+        content_type = self._current_headers.get(
+            b"content-type", b"text/plain")
+        parsed = ContentType.from_string(content_type.decode("latin-1"))
+
+        # A part is a file if it has a filename, even an empty one.
+        # Without filename, anything but text is handled as a file too:
+        # there is no way to represent it as a string.
+        if (
+                b"filename" in params or b"filename*" in params or
+                not parsed.mimetype.startswith("text/")
+        ):
+            self._current_charset = None
             self._current = BytesIO()
             self._current.filename = extract_filename(params)
             self._current.size = 0
-            self._current.content_type = self._current_headers[b"Content-Type"]
+            self._current.content_type = content_type
             self._current.params = params
         else:
-            self._current = ""
+            self._current_charset = parsed.options.get("charset") or "utf-8"
+            self._current = bytearray()
 
     def on_data(self, data: bytes):
-        if b"Content-Type" in self._current_headers:
+        if self._current_charset is None:
             self._current.write(data)
             self._current.size += len(data)
         else:
-            self._current += data.decode()
+            # Decoding is done once the part is complete: a chunk can end
+            # in the middle of a multibyte character.
+            self._current += data
 
     def on_part_complete(self):
         name = self._current_params.get(b"name", b"").decode()
-        if b"Content-Type" in self._current_headers:
+        if self._current_charset is None:
             self._current.seek(0)
             if not self._current.filename:
-                if not self._current.getbuffer().nbytes:
+                if not self._current.size:
                     # This is an empty file with no name
                     # We do *not* save it.
                     self._current = None
@@ -67,6 +84,10 @@ class Multipart:
                 self._current.filename = str(id(self._current))
             self.form.append((name, self._current))
         else:
-            if self._current:
-                self.form.append((name, self._current))
+            try:
+                value = self._current.decode(self._current_charset)
+            except LookupError:
+                raise ValueError(
+                    f"Unknown charset: {self._current_charset!r}.")
+            self.form.append((name, value))
         self._current = None

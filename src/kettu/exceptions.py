@@ -6,6 +6,17 @@ class ParsingException(ValueError):
     pass
 
 
+class RangeNotSatisfiable(ValueError):
+    """None of the requested ranges overlaps the content.
+
+    The size is meant for the `Content-Range: bytes */size` header of the
+    416 response.
+    """
+    def __init__(self, size: int):
+        super().__init__(f"No satisfiable range for a size of {size}.")
+        self.size = size
+
+
 class HTTPError(Exception):
     def __init__(self, status: HTTPCode, body: str | bytes | None = None):
         self.status = HTTPStatus(status)

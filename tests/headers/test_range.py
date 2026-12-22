@@ -1,3 +1,5 @@
+import pytest
+from kettu.exceptions import ParsingException, RangeNotSatisfiable
 from kettu.headers import Ranges
 
 
@@ -51,3 +53,51 @@ def test_ranges_resolve():
     rg = Ranges.from_string("bytes=-1,20-100,0-1,101-120")
     resolved = rg.resolve(150, merge=True)
     assert resolved.values == ((0, 1), (20, 120), (149, 149))
+
+
+@pytest.mark.parametrize('header, message', [
+    ('bytes', "Missing range unit, e.g. 'bytes='"),
+    ('bytes=', 'Range is malformed.'),
+    ('bytes=5', 'Range is malformed.'),
+    ('bytes=-', 'Range offsets are missing.'),
+    ('bytes=-0', 'Range is malformed.'),
+    ('bytes=--5', 'Range is malformed.'),
+    ('bytes=5-1', 'Range is malformed.'),
+    ('bytes=a-b', 'Range is malformed.'),
+    ('bytes=+1-1_0', 'Range is malformed.'),
+    ('bytes=0-1,', 'Range is malformed.'),
+    ('bytes=' + '9' * 5000 + '-', 'Range is malformed.'),
+])
+def test_malformed_range(header, message):
+    with pytest.raises(ParsingException) as exc:
+        Ranges.from_string(header)
+    assert str(exc.value) == message
+
+
+@pytest.mark.parametrize('header, values', [
+    ('bytes=0-0', ((0, 0),)),
+    ('bytes=99-', ((99, 99),)),
+    ('bytes=90-200', ((90, 99),)),
+    ('bytes=-10', ((90, 99),)),
+    ('bytes=-500', ((0, 99),)),
+    # Unsatisfiable ranges are discarded.
+    ('bytes=500-600,0-1', ((0, 1),)),
+    ('bytes=0-1,100-', ((0, 1),)),
+])
+@pytest.mark.parametrize('merge', [True, False])
+def test_resolve_offsets(header, values, merge):
+    resolved = Ranges.from_string(header).resolve(100, merge=merge)
+    assert resolved.values == values
+
+
+@pytest.mark.parametrize('header, size', [
+    ('bytes=500-600', 100),
+    ('bytes=100-', 100),
+    ('bytes=0-', 0),
+    ('bytes=-5', 0),
+])
+@pytest.mark.parametrize('merge', [True, False])
+def test_not_satisfiable(header, size, merge):
+    with pytest.raises(RangeNotSatisfiable) as exc:
+        Ranges.from_string(header).resolve(size, merge=merge)
+    assert exc.value.size == size

@@ -162,35 +162,40 @@ class Accept(tuple[MediaType, ...]):
         return cls.from_string(value).as_header()
 
     @classmethod
-    def from_string(cls, header: str, keep_null: bool = False):
-        if ',' not in header:
-            header = header.strip()
-            if header:
-                media = MediaType.from_string(header)
-                if not keep_null and not media.quality:
-                    raise ValueError()
-                return cls((media,))
-
-        medias = []
-        values = header.split(',')
-        for value in values:
-            value = value.strip()
-            if value:
-                media = MediaType.from_string(value)
-                if not keep_null and not media.quality:
-                    continue
-                medias.append(media)
+    def from_string(cls, header: str):
+        medias = [
+            MediaType.from_string(value)
+            for value in header.split(',') if value.strip()
+        ]
         if not medias:
             raise ValueError()
         return cls(medias)
 
+    def quality_of(self, candidate: str | MediaType) -> float:
+        """Quality of a candidate, 0 meaning "not acceptable".
+
+        RFC 9110 § 12.5.1 : the most specific range takes precedence.
+        """
+        accepted = self._range_for(candidate)
+        return accepted.quality if accepted is not None else 0.0
+
+    def _range_for(self, candidate: str | MediaType) -> MediaType | None:
+        return max(
+            (media for media in self if media.match(candidate)),
+            key=lambda media: media.specificity,
+            default=None
+        )
+
     def negotiate(self, supported: Sequence[str | MediaType]):
-        if not self:
-            if not supported:
-                return None
-            return supported[0]
+        """Return the preferred candidate or None if none is acceptable.
+
+        The order of `supported` settles the ties.
+        """
+        ranges = [(c, self._range_for(c)) for c in supported]
         for accepted in self:
-            for candidate in supported:
-                if accepted.match(candidate):
+            if not accepted.quality:
+                break  # sorted by quality: only exclusions remain.
+            for candidate, media in ranges:
+                if media is accepted:
                     return candidate
         return None

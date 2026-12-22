@@ -1,5 +1,9 @@
+import re
 from typing import NamedTuple, Sequence
-from kettu.exceptions import HTTPError
+from kettu.exceptions import ParsingException, RangeNotSatisfiable
+
+
+_range_spec = re.compile(r"([0-9]*)-([0-9]*)")
 
 
 class Ranges(NamedTuple):
@@ -7,57 +11,63 @@ class Ranges(NamedTuple):
     values: tuple[tuple[int, int], ...]
 
     def resolve(self, size: int, merge: bool = False) -> 'Ranges':
-        max_size = size - 1
+        """Compute the actual offsets, both inclusive, for a given size.
+
+        The ranges starting after the end are discarded. If none is left,
+        `RangeNotSatisfiable` is raised.
+        """
         ranges = []
         for first, last in self.values:
             if first < 0:
-                first = size + first
-                if first < 0:
-                    first = 0
-            if last == -1:
-                last = max_size
-            elif last > max_size:
-                last = max_size
+                # Suffix: the last N bytes.
+                first = max(size + first, 0)
+            if first >= size:
+                continue
+            if last == -1 or last >= size:
+                last = size - 1
             ranges.append((first, last))
+        if not ranges:
+            raise RangeNotSatisfiable(size)
         if merge:
             ranges = consolidate_ranges(ranges)
         return self._replace(values=tuple(ranges))
 
     @classmethod
-    def from_string(cls, value: str | bytes) -> "Ranges":
-        if '=' not in value:
-            raise HTTPError(
-                400,
-                body="Missing range unit, e.g. 'bytes='")
+    def from_string(cls, value: str) -> "Ranges":
+        unit, separator, values = value.partition('=')
+        if not separator:
+            raise ParsingException("Missing range unit, e.g. 'bytes='")
+        return cls(
+            unit=unit,
+            values=tuple(parse_range(spec) for spec in values.split(','))
+        )
 
-        unit, _, values = value.partition('=')
 
-        ranges = []
-        for rg in values.split(','):
-            first, dash, last = rg.strip().partition('-')
-            try:
-                if not dash:
-                    raise ValueError("Range is malformed.")
+def parse_range(value: str) -> tuple[int, int]:
+    """Parse a single range.
 
-                if first and last:
-                    first, last = (int(first), int(last))
-                    if last < first:
-                        raise ValueError("Range is malformed.")
-                elif first:
-                    first, last = (int(first), -1)
-                elif last:
-                    first, last = (-int(last), -1)
-                    if first >= 0:
-                        raise ValueError()
-                else:
-                    raise ValueError("Range offsets are missing.'")
-                ranges.append((first, last))
-            except ValueError as exc:
-                default_error = "Range is malformed."
-                raise HTTPError(
-                    400,
-                    body=str(exc) or default_error)
-        return cls(unit=unit, values=tuple(ranges))
+    '0-99' gives (0, 99), '100-' gives (100, -1) and '-100' gives (-100, -1).
+    """
+    matched = _range_spec.fullmatch(value.strip())
+    if matched is None:
+        raise ParsingException("Range is malformed.")
+
+    first, last = matched.groups()
+    if not first and not last:
+        raise ParsingException("Range offsets are missing.")
+
+    try:
+        start = int(first) if first else -int(last)
+        stop = int(last) if first and last else -1
+    except ValueError as exc:
+        # Python limits the number of digits it converts.
+        raise ParsingException("Range is malformed.") from exc
+
+    if not first and start == 0:
+        raise ParsingException("Range is malformed.")
+    if first and last and stop < start:
+        raise ParsingException("Range is malformed.")
+    return start, stop
 
 
 def consolidate_ranges(ranges: Sequence[tuple[int, int]]):
