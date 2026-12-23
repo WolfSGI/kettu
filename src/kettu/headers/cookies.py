@@ -1,6 +1,16 @@
 from collections.abc import Iterator
 from typing import Any
-from biscuits import Cookie, parse
+from biscuits import Cookie as BaseCookie, parse
+from kettu.headers.utils import prevent_injection
+
+
+class Cookie(BaseCookie):
+    """A cookie of a response."""
+
+    header_name = "Set-Cookie"
+
+    def as_header(self) -> str:
+        return prevent_injection(str(self))
 
 
 class Cookies(dict[str, Cookie]):
@@ -20,4 +30,5 @@ class Cookies(dict[str, Cookie]):
         Set-Cookie can't be folded into a single header (RFC 6265 § 3).
         """
         for cookie in self.values():
-            yield str(cookie)
+            # The attributes are not checked when they are set.
+            yield prevent_injection(str(cookie))

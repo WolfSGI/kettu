@@ -8,7 +8,7 @@ from .etag import ETag, ETags
 from .link import Link, Links
 from .utils import parse_list_header, parse_header
 from .utils import parse_http_datetime, parse_host, parse_wsgi_path
-from .utils import encode_uri, serialize_http_datetime
+from .utils import encode_uri, serialize_http_datetime, text_guard
 
 
 __all__ = [
@@ -22,5 +22,5 @@ __all__ = [
     "Link", "Links",
     "parse_list_header", "parse_header",
     "parse_http_datetime", "parse_host", "parse_wsgi_path",
-    "encode_uri", "serialize_http_datetime"
+    "encode_uri", "serialize_http_datetime", "text_guard"
 ]

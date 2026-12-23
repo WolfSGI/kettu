@@ -24,23 +24,3 @@ EMPTY_STATUSES = frozenset(
         HTTPStatus.NOT_MODIFIED,
     )
 )
-
-# These headers have a single value: merging several ones with a comma would
-# make them invalid. The names are in the form used by `ResponseHeaders`.
-SINGLE_VALUE_HEADERS = frozenset(
-    (
-        "Age",
-        "Content-Length",
-        "Content-Location",
-        "Content-Range",
-        "Content-Type",
-        "Date",
-        "Etag",
-        "Expires",
-        "Last-Modified",
-        "Location",
-        "Retry-After",
-        "Server",
-        "Set-Cookie",
-    )
-)

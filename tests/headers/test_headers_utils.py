@@ -29,3 +29,9 @@ def test_encode_uri_only_once():
 
     # A percent that does not encode anything is a character like any other.
     assert utils.encode_uri('/100%/50%a') == '/100%25/50%25a'
+
+
+def test_encode_uri_no_injection():
+    for uri in ('/a\r\nX: y', '/a\nb', '/a\0b'):
+        with pytest.raises(ValueError):
+            utils.encode_uri(uri)

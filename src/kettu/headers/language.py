@@ -67,6 +67,7 @@ class Language:
     quality: float
     language: LanguageTag | None
     specificity: Specificity
+    header_name = "Accept-Language"
 
     def __init__(
             self,
@@ -201,6 +202,8 @@ LanguageT = TypeVar("LanguageT", bound=str | Language)
 
 
 class Languages(tuple[Language, ...]):
+
+    header_name = "Accept-Language"
 
     def __new__(cls, values: Sequence[Language]) -> 'Languages':
         if values:

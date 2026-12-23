@@ -1,11 +1,14 @@
 import copy
+import re
 import pytest
 import hamcrest
 from datetime import datetime
 from types import MappingProxyType
-from kettu.response import ResponseHeaders, UNSET
+from kettu.response import ResponseHeaders, UNSET, header_property
 from kettu.exceptions import ParsingException
-from kettu.headers import ETag, Link, Links
+from kettu.headers import (
+    Accept, ContentType, Cookie, ETag, ETags, Language, Languages, Link, Links,
+    MediaType, text_guard)
 
 
 def test_links_property():
@@ -27,11 +30,33 @@ def test_links_property():
     )
     assert len(headers) == 1
 
-    with pytest.raises(ParsingException):
+    with pytest.raises(ValueError):
         headers.links = '/a'
 
     del headers.links
     assert headers == {}
+
+
+def test_links_added_one_by_one():
+    headers = ResponseHeaders()
+    headers.links = '</a>; rel=b'
+    headers.add(Link('/style.css', 'preload', type_hint='text/css'))
+    headers.add(Links([Link('/c', 'd'), Link('/e', 'f')]))
+    assert headers.links == (
+        '</a>; rel=b, </style.css>; rel=preload; type="text/css", '
+        '</c>; rel=d, </e>; rel=f'
+    )
+
+    # An empty list is not merged.
+    headers.links = []
+    headers.add(Link('/a', 'b'))
+    assert headers.links == '</a>; rel=b'
+
+    # An invalid link does not alter the existing ones.
+    before = headers.links
+    with pytest.raises(ValueError):
+        headers.add(Link('/a', 'next', title='a\r\nX: y'))
+    assert headers.links == before
 
 
 def test_links_are_merged():
@@ -106,7 +131,7 @@ def test_content_type_property():
         'Content-Type': "text/html;charset=UTF-8"
     }
 
-    with pytest.raises(ParsingException):
+    with pytest.raises(ValueError):
         headers.content_type = "html"
 
 
@@ -146,12 +171,12 @@ def test_empty_headers():
 
 def test_add_headers():
     headers = ResponseHeaders({'X-Header': 'test'})
-    assert list(headers.items()) == [('X-Header', 'test')]
+    assert list(headers.items()) == [('x-header', 'test')]
     assert len(headers) == 1
 
     headers.add('X-Header', 'Another test')
     assert list(headers.items()) == [
-        ('X-Header', 'test, Another test')
+        ('x-header', 'test, Another test')
     ]
     assert len(headers) == 1
 
@@ -179,9 +204,9 @@ def test_response_cookies():
     assert len(headers) == 1
     assert 'test' in headers.cookies
     assert list(headers.items()) == [
-        ('Set-Cookie', 'test="{\'this\': \'is json\'}"; Path=/')
+        ('set-cookie', 'test="{\'this\': \'is json\'}"; Path=/')
     ]
-    assert list(headers) == ['Set-Cookie']
+    assert list(headers) == ['set-cookie']
     assert "Set-Cookie" in headers
 
     del headers["Set-Cookie"]
@@ -195,12 +220,12 @@ def test_multiple_cookies_are_not_folded():
     headers.cookies.set('a', 'b')
     headers.cookies.set('c', 'd')
     assert list(headers.items()) == [
-        ('X-Header', 'test'),
-        ('Set-Cookie', 'a=b; Path=/'),
-        ('Set-Cookie', 'c=d; Path=/'),
+        ('x-header', 'test'),
+        ('set-cookie', 'a=b; Path=/'),
+        ('set-cookie', 'c=d; Path=/'),
     ]
     # Still a single header name.
-    assert list(headers) == ['X-Header', 'Set-Cookie']
+    assert list(headers) == ['x-header', 'set-cookie']
     assert len(headers) == 2
 
 
@@ -224,16 +249,16 @@ def test_headers_init():
     It garanties the order of the header values, though.
     """
     headers = ResponseHeaders([
-        ('X-Header', 'test'),
-        ('X-Robots-Tag', 'noarchive'),
-        ('X-Robots-Tag', 'google: noindex, nosnippet')
+        ('x-header', 'test'),
+        ('x-robots-tag', 'noarchive'),
+        ('x-robots-tag', 'google: noindex, nosnippet')
     ])
 
     hamcrest.assert_that(
         list(headers.items()),
         hamcrest.contains_inanyorder(
-            ('X-Header', 'test'),
-            ('X-Robots-Tag', 'noarchive, google: noindex, nosnippet'),
+            ('x-header', 'test'),
+            ('x-robots-tag', 'noarchive, google: noindex, nosnippet'),
         )
     )
 
@@ -241,13 +266,13 @@ def test_headers_init():
     hamcrest.assert_that(
         list(headers.items()),
         hamcrest.contains_inanyorder(
-            ('X-Header', 'test'),
-            ('X-Robots-Tag', ('noarchive, google: noindex, nosnippet, '
+            ('x-header', 'test'),
+            ('x-robots-tag', ('noarchive, google: noindex, nosnippet, '
                                'otherbot: noindex')),
         )
     )
 
-    assert list(headers) == ['X-Header', "X-Robots-Tag"]
+    assert list(headers) == ['x-header', "x-robots-tag"]
 
 
 def test_headers_coalescence_with_cookies_no_direct_assignation():
@@ -258,8 +283,8 @@ def test_headers_coalescence_with_cookies_no_direct_assignation():
     hamcrest.assert_that(
         list(headers.items()),
         hamcrest.contains_inanyorder(
-            ('X-Robots-Tag', 'otherbot: noindex'),
-            ('Set-Cookie', 'test="{\'this\': \'is json\'}"; Path=/')
+            ('x-robots-tag', 'otherbot: noindex'),
+            ('set-cookie', 'test="{\'this\': \'is json\'}"; Path=/')
         )
     )
 
@@ -331,6 +356,8 @@ def test_no_header_injection(value):
     headers.cookies.set('a', 'b', path=value)
     with pytest.raises(ValueError):
         list(headers.items())
+    with pytest.raises(ValueError):
+        headers['Set-Cookie']
 
     headers = ResponseHeaders()
     with pytest.raises(ValueError):
@@ -374,8 +401,8 @@ def test_update_with_headers():
     other.cookies.set('b', '2')
     headers.update(other)
     assert list(headers.items()) == [
-        ('X-Header', 'c'), ('X-Kept', 'b'), ('Link', '</old>; rel=next'),
-        ('Set-Cookie', 'a=1; Path=/'), ('Set-Cookie', 'b=2; Path=/'),
+        ('x-header', 'c'), ('x-kept', 'b'), ('link', '</old>; rel=next'),
+        ('set-cookie', 'a=1; Path=/'), ('set-cookie', 'b=2; Path=/'),
     ]
 
     other.links = '</new>; rel=next'
@@ -404,9 +431,9 @@ def test_copy(copier):
     copied.cookies.set('c', 'd')
     copied.links = '</last>; rel=last'
     assert list(headers.items()) == [
-        ('X-Header', 'a'),
-        ('Link', '</next>; rel=next'),
-        ('Set-Cookie', 'a=b; Path=/'),
+        ('x-header', 'a'),
+        ('link', '</next>; rel=next'),
+        ('set-cookie', 'a=b; Path=/'),
     ]
 
 
@@ -431,7 +458,7 @@ def test_dates_as_strings(name):
     headers = ResponseHeaders()
     setattr(headers, name, 'Wed, 21 Oct 2015 09:28:00 +0200')
     assert getattr(headers, name) == 'Wed, 21 Oct 2015 07:28:00 GMT'
-    with pytest.raises(ParsingException):
+    with pytest.raises(ValueError):
         setattr(headers, name, 'tomorrow')
 
 
@@ -447,7 +474,7 @@ def test_set_cookie_in_mapping():
     headers.cookies.set('c', 'd')
     cookies = ('a=b; Path=/', 'c=d; Path=/')
     assert headers.get('Set-Cookie') == cookies
-    assert dict(headers) == {'X-Header': 'test', 'Set-Cookie': cookies}
+    assert dict(headers) == {'x-header': 'test', 'set-cookie': cookies}
     assert headers == dict(headers)
 
     assert headers.pop('Set-Cookie', None) == cookies
@@ -460,3 +487,208 @@ def test_set_cookie_can_not_be_added():
     headers.cookies.set('a', 'b')
     with pytest.raises(KeyError, match='cookies'):
         headers.add('Set-Cookie', 'c=d')
+
+
+@pytest.mark.parametrize('first, second, expected', [
+    (Link('/a', 'b'), Link('/c', 'd'), ('link', '</a>; rel=b, </c>; rel=d')),
+    (MediaType('a', 'b'), Accept.from_string('c/d;q=0.5'),
+     ('accept', 'a/b, c/d;q=0.5')),
+    (Language('fr'), Languages.from_string('en;q=0.5'),
+     ('accept-language', 'fr, en;q=0.5')),
+    # These headers have a single value.
+    (ETag('a'), ETag('b', weak=True), ('etag', 'W/"b"')),
+    (ContentType('a/b'), ContentType('c/d'), ('content-type', 'c/d')),
+])
+def test_add_header_objects(first, second, expected):
+    headers = ResponseHeaders()
+    headers.add(first)
+    headers.add(second)
+    assert list(headers.items()) == [expected]
+
+
+def test_add_cookies():
+    headers = ResponseHeaders()
+    headers.add(Cookie('a', '1'))
+    headers.add(Cookie('b', '2'))
+    # The cookies are merged by name.
+    headers.add(Cookie('a', '3'))
+    assert headers['Set-Cookie'] == ('a=3; Path=/', 'b=2; Path=/')
+
+
+def test_add_etags_is_ambiguous():
+    # This could be If-Match or If-None-Match.
+    with pytest.raises(AttributeError):
+        ResponseHeaders().add(ETags([ETag('a')]))
+
+
+def test_add_custom_header_object():
+    class CacheControl:
+        header_name = 'Cache-Control'
+
+        def as_header(self):
+            return 'no-store'
+
+    headers = ResponseHeaders()
+    headers.add(CacheControl())
+    assert headers == {'Cache-Control': 'no-store'}
+
+
+def test_add_without_value():
+    headers = ResponseHeaders()
+    with pytest.raises(TypeError) as exc:
+        headers.add('Vary')
+    assert str(exc.value) == "Header 'Vary' has no value."
+
+
+@pytest.mark.parametrize('name, value, message', [
+    ('content_type', 'html', "Invalid Content-Type: 'html'."),
+    ('links', '/a', "Invalid Link: '/a'."),
+    ('expires', 'tomorrow', "Invalid Expires: 'tomorrow'."),
+    ('last_modified', 'today', "Invalid Last-Modified: 'today'."),
+    ('location', '/a\nb', "Invalid Location: '/a\\nb'."),
+])
+def test_invalid_assignment(name, value, message):
+    # A ParsingException would be translated into a 400 response.
+    headers = ResponseHeaders()
+    with pytest.raises(ValueError) as exc:
+        setattr(headers, name, value)
+    assert not isinstance(exc.value, ParsingException)
+    assert str(exc.value) == message
+    assert not headers
+
+
+@pytest.mark.parametrize('name', ['X Y: z', 'X:', 'X,Y', '\xe9', 'X\nY'])
+def test_invalid_header_name(name):
+    headers = ResponseHeaders()
+    with pytest.raises(ValueError):
+        headers[name] = 'test'
+    with pytest.raises(ValueError):
+        headers.add(name, 'test')
+    assert not headers
+
+
+def test_text_guard_as_caster():
+
+    class MyHeaders(ResponseHeaders):
+        request_id = header_property(
+            'X-Request-ID',
+            multiple=False,
+            caster=text_guard(re.compile(r'[^\w-]', re.ASCII)))
+
+    headers = MyHeaders()
+    headers.request_id = 'abc-123'
+    assert headers == {'X-Request-Id': 'abc-123'}
+    with pytest.raises(ValueError) as exc:
+        headers.request_id = 'a b'
+    assert str(exc.value) == "Invalid X-Request-ID: 'a b'."
+    assert headers.request_id == 'abc-123'
+
+
+@pytest.mark.parametrize('name, first, second', [
+    ('Access-Control-Allow-Origin', 'https://a.fr', 'https://b.fr'),
+    ('Access-Control-Allow-Credentials', 'true', 'true'),
+    ('Access-Control-Max-Age', '1', '2'),
+    ('Content-Disposition', 'inline', 'attachment'),
+    ('Strict-Transport-Security', 'max-age=1', 'max-age=2'),
+    ('X-Content-Type-Options', 'nosniff', 'nosniff'),
+    ('X-Frame-Options', 'DENY', 'SAMEORIGIN'),
+])
+def test_add_replaces_single_values(name, first, second):
+    headers = ResponseHeaders()
+    headers.add(name, first)
+    headers.add(name, second)
+    assert headers == {name: second}
+
+
+@pytest.mark.parametrize('name', [
+    'Access-Control-Allow-Methods', 'Access-Control-Expose-Headers', 'Allow',
+    'Cache-Control', 'Content-Security-Policy', 'Vary', 'WWW-Authenticate',
+])
+def test_add_merges_lists(name):
+    headers = ResponseHeaders()
+    headers.add(name, 'a')
+    headers.add(name, 'b')
+    assert headers[name] == 'a, b'
+
+
+def test_header_property_multiple():
+
+    class Mixin:
+        server = header_property('Server', multiple=True)
+
+    class MyHeaders(Mixin, ResponseHeaders):
+        request_id = header_property('X-Request-ID', multiple=False)
+        tags = header_property('X-Tag', multiple=True)
+
+    class Child(MyHeaders):
+        tags = header_property('X-Tag', multiple=False)
+
+    pairs = [
+        ('X-Request-ID', '1'), ('x-request-id', '2'),
+        ('X-Tag', 'a'), ('X-Tag', 'b'),
+        ('Server', 'a'), ('Server', 'b'),
+        ('ETag', '"a"'), ('ETag', '"b"'),
+    ]
+    headers = MyHeaders(pairs)
+    assert headers.request_id == '2'
+    assert headers == {
+        'X-Request-Id': '2', 'X-Tag': 'a, b', 'Server': 'a, b', 'Etag': '"b"'}
+
+    # A subclass can change its mind, without altering the parents.
+    assert Child(pairs).tags == 'b'
+    assert MyHeaders(pairs).tags == 'a, b'
+    assert ResponseHeaders(pairs) == {
+        'X-Request-Id': '1, 2', 'X-Tag': 'a, b', 'Server': 'b', 'Etag': '"b"'}
+
+
+def test_header_property_multiple_is_explicit():
+    with pytest.raises(TypeError):
+        header_property('X-Tag')
+
+
+def test_header_property_invalid_name():
+    with pytest.raises(ValueError):
+        header_property('X Tag', multiple=True)
+
+
+def test_header_properties_names():
+    for attribute, declared in vars(ResponseHeaders).items():
+        if isinstance(declared, header_property):
+            # `links` is the only alias.
+            expected = 'link' if attribute == 'links' else attribute
+            assert declared.name == expected.replace('_', '-')
+
+
+
+def test_header_property_custom_add():
+
+    class UniqueValues(header_property):
+
+        def add(self, instance, value):
+            existing = instance.get(self.name, '').split(', ')
+            if value not in existing:
+                super().add(instance, value)
+
+    class MyHeaders(ResponseHeaders):
+        vary = UniqueValues('Vary', multiple=True)
+
+    headers = MyHeaders([
+        ('Vary', 'Origin'), ('Vary', 'Accept'), ('vary', 'Origin')])
+    assert headers.vary == 'Origin, Accept'
+
+
+def test_assignment_replaces_lists():
+    headers = ResponseHeaders()
+    headers.cache_control = 'no-store'
+    headers.cache_control = 'public'
+    assert headers.cache_control == 'public'
+
+
+def test_names_are_case_insensitive():
+    headers = ResponseHeaders({'ETag': '"a"', 'x-tag': 'b'})
+    assert dict(headers) == {'etag': '"a"', 'x-tag': 'b'}
+    assert headers == {'ETAG': '"a"', 'X-Tag': 'b'}
+    assert headers['Etag'] == '"a"'
+    assert 'X-TAG' in headers
+    del headers['X-tag']
+    assert list(headers) == ['etag']

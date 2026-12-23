@@ -6,6 +6,10 @@ class ParsingException(ValueError):
     """A value is malformed. This is usually a 400 response."""
 
 
+class ContentTooLarge(ParsingException):
+    """A limit was exceeded. A framework can answer 413 instead of 400."""
+
+
 class RangeNotSatisfiable(Exception):
     """None of the requested ranges overlaps the content.
 

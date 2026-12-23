@@ -4,7 +4,12 @@ from frozendict import frozendict
 from kettu.exceptions import ParsingException
 from kettu.headers.constants import WEIGHT, Specificity
 from kettu.headers.utils import (
-    is_token, parse_header, quality_suffix, quote_parameter, split_header)
+    is_media_type, parse_header, quality_suffix, quote_parameter, split_header)
+
+
+# It can be shared, as it can not be modified. Creating one is slow where
+# `frozendict` has no compiled version, like on python 3.13.
+NO_OPTIONS: Mapping[str, str] = frozendict()
 
 
 class ContentType:
@@ -12,11 +17,12 @@ class ContentType:
 
     mimetype: str
     options: Mapping[str, str]
+    header_name = "Content-Type"
 
     def __init__(
             self,
             mimetype: str,
-            options: Mapping[str, str] = frozendict(),
+            options: Mapping[str, str] = NO_OPTIONS,
     ):
         self.mimetype = mimetype
         self.options = options
@@ -24,20 +30,19 @@ class ContentType:
     @classmethod
     def from_string(cls, value: str) -> "ContentType":
         mimetype, params = parse_header(value)
-        maintype, _, subtype = mimetype.partition("/")
-        if not (is_token(maintype) and is_token(subtype)) or (
-                "*" in (maintype, subtype)):
+        matched = is_media_type(mimetype)
+        if matched is None or "*" in matched.groups():
             raise ParsingException("Content type is malformed.")
         return cls(
             mimetype=mimetype,
-            options=frozendict(params)
+            options=frozendict(params) if params else NO_OPTIONS
         )
 
     def as_header(self) -> str:
-        return self.mimetype + "".join(
-            f";{k}={quote_parameter(v)}"
-            for k, v in sorted(self.options.items())
-        )
+        header = self.mimetype
+        for name, value in self.options.items():
+            header += f";{name}={quote_parameter(value)}"
+        return header
 
     @classmethod
     def caster(cls, value: "str | ContentType") -> str:
@@ -77,12 +82,13 @@ class MediaType(ContentType):
     subtype: str
     specificity: tuple[Specificity, int]
     required: Mapping[str, str]
+    header_name = "Accept"
 
     def __init__(
             self,
             maintype: str,
             subtype: str,
-            options: Mapping[str, str] = frozendict(),
+            options: Mapping[str, str] = NO_OPTIONS,
             quality: float = 1.0,
     ):
         mimetype = maintype + '/' + subtype
@@ -111,9 +117,11 @@ class MediaType(ContentType):
         if mimetype == "*":
             # Not valid, but java clients send it: 'text/html, *; q=.2'
             mimetype = "*/*"
-        maintype, _, subtype = mimetype.partition("/")
-        if not (is_token(maintype) and is_token(subtype)) or (
-                maintype == "*" and subtype != "*"):
+        matched = is_media_type(mimetype)
+        if matched is None:
+            raise ParsingException("Media type is malformed.")
+        maintype, subtype = matched.groups()
+        if maintype == "*" and subtype != "*":
             raise ParsingException("Media type is malformed.")
 
         q = params.pop('q', None)
@@ -126,7 +134,7 @@ class MediaType(ContentType):
         return cls(
             maintype=maintype,
             subtype=subtype,
-            options=frozendict(params),
+            options=frozendict(params) if params else NO_OPTIONS,
             quality=quality
         )
 
@@ -172,6 +180,8 @@ CandidateT = TypeVar("CandidateT", bound=str | ContentType)
 
 
 class Accept(tuple[MediaType, ...]):
+
+    header_name = "Accept"
 
     def __new__(cls, values: Sequence[MediaType]) -> "Accept":
         if values:

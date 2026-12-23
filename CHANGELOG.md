@@ -20,16 +20,25 @@
 - `ResponseHeaders["Set-Cookie"]` is a tuple, with one value per cookie. It is
   the only header with several values. The cookies are still written through
   the `cookies` attribute.
-- `ResponseHeaders` rejects `\r`, `\n` and `\0` in names and values with a
-  `ValueError`. Cookies are checked by `items()`.
+- `ResponseHeaders` rejects `\r`, `\n` and `\0` in the values with a
+  `ValueError`, and what is not a token in the names, like `X Y` or `X:`.
+  Cookies are checked by `Cookies.as_headers()`.
+- `ResponseHeaders` stores and yields the names in lower case, as required by
+  HTTP/2 and ASGI: `etag` instead of `Etag`. They are still read and written
+  in any case, and the equality ignores it too.
+- `header_property` is a class. Its `multiple` argument is required: it tells
+  if `ResponseHeaders.add()` merges the values or replaces the existing one.
 - `ResponseHeaders.links` works like `etag`: it is assigned with a string or
   with several `Link`, and read as a string. Replace `headers.links.add(...)`
-  with `headers.add("Link", Link(...).as_header())`. `headers["Link"]` can be
-  assigned too.
+  with `headers.add(Link(...))`. `headers["Link"]` can be assigned too.
+- The properties of `ResponseHeaders`, such as `content_type`, raise a
+  `ValueError` that is not a `ParsingException` if the value is malformed, as
+  this is an error of the developer.
 - Header values must be strings: anything else raises a `TypeError`.
 - `UNSET` is evaluated as false.
 - `ResponseHeaders.add()` replaces the headers that can only have one value,
-  like `Content-Type`, instead of merging them.
+  like `Content-Type`, instead of merging them. The `merge` argument is
+  removed: use `headers[name] = value` to replace a value.
 
 **Negotiation**
 
@@ -47,6 +56,11 @@
   Windows-1252. Any other one raises `ParsingException`: some of the codecs
   known to python are slow enough to block a server. The `charsets` argument
   replaces this list: `Multipart(..., charsets=SUPPORTED_CHARSETS | {"sjis"})`.
+- A form is limited to 1000 parts (`max_parts`) and 1 MiB of text
+  (`max_text_size`). `ContentTooLarge` is raised beyond.
+- A file larger than 64 KiB (`max_file_memory`) is a temporary file instead of
+  a `BytesIO`: use `read()`, there is no `getvalue()`. It is refused with
+  `use_tempfiles=False`.
 - The unused `files` slot is removed.
 
 **Others**
@@ -78,7 +92,8 @@
   not a `ParsingException`, as this is an error of the developer.
 - `encode_uri()` keeps the delimiters of the URI, such as `&`, `+` and `:`.
   `/s?a=1&b=2` became `/s?a=1%26b=2`, a single parameter. A value that contains
-  a `&` must be encoded first, with `urllib.parse.urlencode`.
+  a `&` must be encoded first, with `urllib.parse.urlencode`. A newline raises
+  a `ValueError`, instead of being removed.
 - `Query.from_string()` is lenient by default (`strict_parsing=False`).
 - `Query.as_bool()` is true for a parameter without a value, like `?flag`.
 - `ContentType` equality takes the options into account.
@@ -86,6 +101,8 @@
 - `REDIRECT_STATUSES` does not contain 304 anymore. `EMPTY_STATUSES` contains
   103 and 205.
 - `ContentType.as_header()` quotes the parameters that require it.
+- `ContentType.as_header()` keeps the order of the parameters, they are no
+  longer sorted.
 - `Link.from_string()` requires the target to be between angle brackets.
 - `CORSPolicy` rejects `credentials=True` with the `*` origin.
 - `Language.language` is a `LanguageTag` instead of a `langcodes.Language`.
@@ -111,6 +128,17 @@
   framework only has to implement `get_raw()`, according to its transport.
   `merge_headers()` merges the headers received several times.
 - `HTTPError` accepts `headers`, for the statuses that need some.
+- `ResponseHeaders.add()` accepts the objects that know their own header, like
+  `headers.add(Link("/a", "next"))` or `headers.add(Cookie("a", "b"))`.
+  `kettu.types.Header` is the protocol to follow, `HeaderT` accepts a string
+  too.
+- `ResponseHeaders` declares the 38 most common headers of a response, such as
+  `vary`, `cache_control` or `access_control_allow_origin`. A subclass
+  can declare its own, and `header_property.add()` can be overridden to change
+  the way the values are merged.
+- `text_guard()` creates a function that refuses the characters matched by a
+  regular expression. It can be the `caster` of a `header_property`.
+- `kettu.headers.Cookie` is a subclass of the one of `biscuits`.
 - `ResponseHeaders.copy()`, and support for cookies in `update()`.
 - The `expires` and `last_modified` properties accept strings.
 - `Query.as_bool()`, `as_int()` and `as_float()` accept a `default`, for the
@@ -118,6 +146,7 @@
 - `py.typed`: the type checkers can use the annotations. Every function is
   annotated.
 - `RangeNotSatisfiable`, with the `size` needed by a 416 response.
+- `ContentTooLarge`, a `ParsingException` that can become a 413 response.
 - `ResponseHeaders` can be created from any mapping or iterable of pairs.
 
 ### Fixed
@@ -164,7 +193,8 @@
 - `MediaType.as_header()`: the quality given to the constructor was missing.
 - `Cookies.from_string()`: the annotation did not match the returned type.
 - `parse_host()`: an empty port (`example.com:`) is supported.
-- Packaging: the subpackages are declared.
+- Packaging: the subpackages are declared, and the source archive contains all
+  the tests and the changelog.
 
 ### Upgrading a framework
 
@@ -173,7 +203,8 @@
 2. Translate `RangeNotSatisfiable` into a 416 response, with
    `Content-Range: bytes */{size}`.
 3. Pass the `headers` of `HTTPError` to the response.
-4. Call `Multipart.close()` after the last `feed_data()`.
+4. Call `Multipart.close()` after the last `feed_data()`. Limit the size of
+   the body, and close the files at the end of the request.
 5. Pass `list(headers.items())` to `start_response`.
 6. Handle the `None` returned by `negotiate()`: a 406 response for `Accept`,
    preferably a default language for `Accept-Language`.

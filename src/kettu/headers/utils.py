@@ -1,6 +1,7 @@
 import re
 from urllib.request import parse_http_list
 from urllib.parse import quote, urlsplit, urlunsplit
+from collections.abc import Callable
 from pathlib import PurePosixPath
 from datetime import datetime, timezone
 from email.utils import format_datetime, parsedate_to_datetime
@@ -13,10 +14,12 @@ _token = r"([\w!#$%&'*+\-.^_`|~]+)"
 _quoted = r'"((?:[^"\\]|\\.)*)"'
 _param = re.compile(rf";\s*{_token}=(?:{_token}|{_quoted})", re.ASCII)
 is_token = re.compile(_token, re.ASCII).fullmatch
+is_media_type = re.compile(f"{_token}/{_token}", re.ASCII).fullmatch
 _escaped = re.compile(r'\\(["\\])')
 # An unterminated quoted string goes up to the end of the value.
 _list_item = re.compile(
     r'(?:[^,"]|"(?:[^"\\]|\\.?)*(?:"|\Z))+', re.DOTALL)
+_quoted_list = re.compile(r'"[^"]*"(?:[ \t]*,[ \t]*"[^"]*")*')
 _newline = re.compile(r"\r\n|\r|\n")
 _is_host = re.compile(r"[A-Za-z0-9._:\[\]-]+").fullmatch
 _lone_percent = re.compile(r"%(?![0-9A-Fa-f]{2})")
@@ -27,6 +30,23 @@ _lone_percent = re.compile(r"%(?![0-9A-Fa-f]{2})")
 _safe_uri_path_chars = "/:@!$&'()*+,;="
 _safe_uri_query_chars = _safe_uri_path_chars + "?"
 _safe_uri_fragment_chars = _safe_uri_query_chars
+
+
+def text_guard(guard: re.Pattern[str]) -> Callable[[str], str]:
+    """Create a function that refuses the characters matched by a regex."""
+    def guarded_text(value: str) -> str:
+        if guard.search(value):
+            raise ValueError(f"Forbidden character in {value!r}.")
+        return value
+    return guarded_text
+
+
+# RFC 9110 § 5.5 : these characters are never valid in a header.
+prevent_injection = text_guard(re.compile(r"[\r\n\0]"))
+
+# RFC 9110 § 5.1 : the name of a header is a token.
+check_header_name = text_guard(
+    re.compile(r"[^\w!#$%&'*+\-.^`|~]", re.ASCII))
 
 
 def dequote(value: str) -> str:
@@ -60,6 +80,13 @@ def quote_parameter(value: str) -> str:
     return quote_string(_newline.sub("%0D%0A", value))
 
 
+def check_quoted_list(value: str) -> str:
+    """Refuse a list whose values are not all between double quotes."""
+    if not _quoted_list.fullmatch(value):
+        raise ValueError(f"The values must be quoted: {value!r}.")
+    return value
+
+
 def quality_suffix(quality: float) -> str:
     """Serialize a weight. 1 is the default: it is left out."""
     if quality == 1:
@@ -79,7 +106,9 @@ def encode_uri(value: str) -> str:
     '&' always separates two parameters: a value that contains one must be
     encoded before the URI is assembled, with `urllib.parse.urlencode`.
     """
-    (scheme, netloc, path, query, fragment) = urlsplit(value)
+    # `urlsplit` would silently remove the newlines.
+    (scheme, netloc, path, query, fragment) = urlsplit(
+        prevent_injection(value))
     if path:
         path = quote_uri(path, safe=_safe_uri_path_chars)
     if query:
@@ -98,8 +127,9 @@ def split_header(value: str) -> list[str]:
 
     Unlike `parse_list_header`, the quotes are kept.
     """
-    items = (item.strip() for item in _list_item.findall(value))
-    return [item for item in items if item]
+    # The regex is slow, and only needed to skip the quoted strings.
+    items = _list_item.findall(value) if '"' in value else value.split(",")
+    return [stripped for item in items if (stripped := item.strip())]
 
 
 def parse_header(value: str) -> tuple[str, dict[str, str]]:

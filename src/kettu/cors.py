@@ -3,9 +3,6 @@ from collections.abc import Iterator, Sequence
 from kettu.types import HTTPMethod
 
 
-Header = tuple[str, str]
-
-
 @dataclass
 class CORSPolicy:
     origin: str = "*"
@@ -20,7 +17,7 @@ class CORSPolicy:
             # The browsers reject this combination.
             raise ValueError("Credentials require an explicit origin.")
 
-    def headers(self) -> Iterator[Header]:
+    def headers(self) -> Iterator[tuple[str, str]]:
         yield "Access-Control-Allow-Origin", self.origin
         if self.methods is not None:
             values = ", ".join(self.methods)
@@ -41,7 +38,7 @@ class CORSPolicy:
         origin: str | None = None,
         acr_method: str | None = None,
         acr_headers: str | None = None,
-    ) -> Iterator[Header]:
+    ) -> Iterator[tuple[str, str]]:
         if origin:
             if self.origin == "*":
                 yield "Access-Control-Allow-Origin", "*"

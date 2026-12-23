@@ -1,8 +1,6 @@
 graft src
-graft examples
+graft tests
 
-include *.rst
-include *.txt
-include pyproject.toml
+include CHANGELOG.md
 
 global-exclude __pycache__ *.py[cod] *~

@@ -59,6 +59,8 @@ def parse_extended_value(value: str) -> tuple[str, str]:
 
 class Link:
 
+    header_name = "Link"
+
     __slots__ = (
         "target",
         "rel",
@@ -217,6 +219,8 @@ class Link:
 
 
 class Links(list[Link]):
+
+    header_name = "Link"
 
     def as_header(self) -> str:
         return ', '.join((link.as_header() for link in self))

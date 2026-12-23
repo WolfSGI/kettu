@@ -1,10 +1,13 @@
-import re
+from abc import ABCMeta
 from collections.abc import Callable, Iterator, Mapping, MutableMapping
-from typing import Any
-from kettu.constants import SINGLE_VALUE_HEADERS
-from kettu.headers import Cookies, ContentType, ETag, Links, encode_uri
-from kettu.headers.utils import cast_http_datetime
-from kettu.types import HeadersT
+from functools import lru_cache
+from typing import Any, overload
+from kettu.headers import (
+    Cookie, Cookies, ContentType, ETag, Links, encode_uri)
+from kettu.headers.utils import (
+    cast_http_datetime, check_header_name, check_quoted_list,
+    prevent_injection)
+from kettu.types import HeaderT, HeadersT
 
 
 class Unset:
@@ -20,84 +23,165 @@ class Unset:
 UNSET = Unset()
 
 
-_forbidden = re.compile(r"[\r\n\0]")
+class header_property:
+    """A header of a response, read as a string.
 
+    `multiple` tells if the header is a list: `ResponseHeaders.add` merges the
+    values, or replaces the existing one.
+    """
 
-def check_header(name: str, value: str) -> tuple[str, str]:
-    """A newline in a name or a value would allow a header injection."""
-    if _forbidden.search(name) or _forbidden.search(value):
-        raise ValueError(f"Forbidden character in header {name!r}.")
-    return name, value
+    def __init__(
+            self,
+            name: str,
+            *,
+            multiple: bool,
+            caster: Callable[[Any], str] | None = None,
+            documentation: str = "",
+    ):
+        # The names are case-insensitive. HTTP/2 and ASGI need the lower case.
+        self.name = check_header_name(name.lower())
+        self.label = name
+        self.multiple = multiple
+        self.caster = caster
+        self.__doc__ = documentation
 
+    @overload
+    def __get__(self, instance: None, owner: type) -> "header_property": ...
 
-def cast_location(value: str) -> str:
-    # The newlines would be silently removed by `encode_uri`.
-    check_header("Location", value)
-    return encode_uri(value)
+    @overload
+    def __get__(self, instance: Any, owner: type) -> str | Unset: ...
 
-
-def header_property(
-        name: str,
-        *,
-        caster: Callable[[Any], str] | None = None,
-        documentation: str = "",
-) -> property:
-
-    name = name.title()
-
-    def getter(self: "ResponseHeaders") -> str | Unset:
+    def __get__(self, instance: Any, owner: type) -> Any:
+        if instance is None:
+            return self
         try:
-            return self[name]
+            return instance[self.name]
         except KeyError:
             return UNSET
 
-    def setter(self: "ResponseHeaders", value: Any) -> None:
+    def write(self, instance: "ResponseHeaders", value: str) -> None:
+        """Every value is written here."""
+        if self.name == "set-cookie":
+            raise KeyError("Set-Cookie: use the 'cookies' attribute.")
+        instance._headers[self.name] = prevent_injection(value)
+
+    def __set__(self, instance: Any, value: Any) -> None:
         if value is None:
-            self.pop(name, None)
+            instance.pop(self.name, None)
             return
-        if caster is not None:
-            value = caster(value)
-        self[name] = value
+        if self.caster is not None:
+            try:
+                value = self.caster(value)
+            except ValueError as exc:
+                # An error of the developer, not of the client.
+                raise ValueError(f"Invalid {self.label}: {value!r}.") from exc
+        self.write(instance, value)
 
-    def remover(self: "ResponseHeaders") -> None:
-        del self[name]
+    def __delete__(self, instance: Any) -> None:
+        del instance[self.name]
 
-    return property(getter, setter, remover, documentation)
+    def add(self, instance: "ResponseHeaders", value: str) -> None:
+        """Merge the value with the existing one, or replace it."""
+        existing = instance._headers.get(self.name)
+        if self.multiple and existing:
+            value = existing + ", " + value
+        self.write(instance, value)
 
 
-class ResponseHeaders(MutableMapping[str, str]):
+class HeadersMeta(ABCMeta):
+    """Index the headers declared by a class and its parents.
+
+    This is done once, when the class is created.
+    """
+
+    _properties: dict[str, header_property]
+
+    def __init__(
+            cls,
+            name: str,
+            bases: tuple[type, ...],
+            namespace: dict[str, Any],
+            **kwargs: Any
+    ):
+        super().__init__(name, bases, namespace, **kwargs)
+        # From the parents to the class, which has the last word.
+        cls._properties = {
+            declared.name: declared
+            for parent in reversed(cls.__mro__)
+            for declared in vars(parent).values()
+            if isinstance(declared, header_property)
+        }
+
+    @lru_cache(maxsize=256)
+    def get_property(cls, name: str) -> header_property:
+        """RFC 9110 § 5.3 : the values of an unknown header are merged."""
+        return cls._properties.get(name.lower()) or header_property(
+            name, multiple=True)
+
+
+class ResponseHeaders(MutableMapping[str, str], metaclass=HeadersMeta):
     __slots__ = ("_cookies", "_headers")
 
     _cookies: Cookies | None
     _headers: dict[str, str]
 
-    last_modified = header_property(
-        'Last-Modified', caster=cast_http_datetime
-    )
-
-    accept_ranges = header_property(
-        'Accept-Ranges'
-    )
-
+    accept_ranges = header_property('Accept-Ranges', multiple=True)
+    access_control_allow_credentials = header_property(
+        'Access-Control-Allow-Credentials', multiple=False)
+    access_control_allow_headers = header_property(
+        'Access-Control-Allow-Headers', multiple=True)
+    access_control_allow_methods = header_property(
+        'Access-Control-Allow-Methods', multiple=True)
+    access_control_allow_origin = header_property(
+        'Access-Control-Allow-Origin', multiple=False)
+    access_control_expose_headers = header_property(
+        'Access-Control-Expose-Headers', multiple=True)
+    access_control_max_age = header_property(
+        'Access-Control-Max-Age', multiple=False)
+    age = header_property('Age', multiple=False)
+    allow = header_property('Allow', multiple=True)
+    cache_control = header_property('Cache-Control', multiple=True)
+    clear_site_data = header_property(
+        'Clear-Site-Data', multiple=True, caster=check_quoted_list)
+    content_disposition = header_property(
+        'Content-Disposition', multiple=False)
+    content_encoding = header_property('Content-Encoding', multiple=True)
+    content_language = header_property('Content-Language', multiple=True)
+    content_length = header_property('Content-Length', multiple=False)
+    content_location = header_property(
+        'Content-Location', multiple=False, caster=encode_uri)
+    content_range = header_property('Content-Range', multiple=False)
+    content_security_policy = header_property(
+        'Content-Security-Policy', multiple=True)
+    content_security_policy_report_only = header_property(
+        'Content-Security-Policy-Report-Only', multiple=True)
     content_type = header_property(
-        'Content-Type', caster=ContentType.caster
-    )
-
-    etag = header_property(
-        'ETag', caster=ETag.caster
-    )
-
+        'Content-Type', multiple=False, caster=ContentType.caster)
+    cross_origin_embedder_policy = header_property(
+        'Cross-Origin-Embedder-Policy', multiple=False)
+    cross_origin_opener_policy = header_property(
+        'Cross-Origin-Opener-Policy', multiple=False)
+    cross_origin_resource_policy = header_property(
+        'Cross-Origin-Resource-Policy', multiple=False)
+    date = header_property('Date', multiple=False, caster=cast_http_datetime)
+    etag = header_property('ETag', multiple=False, caster=ETag.caster)
     expires = header_property(
-        'Expires', caster=cast_http_datetime
-    )
-
-    links = header_property(
-        'Link', caster=Links.caster
-    )
-
-    location = header_property(
-        'Location', caster=cast_location
-    )
+        'Expires', multiple=False, caster=cast_http_datetime)
+    last_modified = header_property(
+        'Last-Modified', multiple=False, caster=cast_http_datetime)
+    links = header_property('Link', multiple=True, caster=Links.caster)
+    location = header_property('Location', multiple=False, caster=encode_uri)
+    permissions_policy = header_property('Permissions-Policy', multiple=True)
+    referrer_policy = header_property('Referrer-Policy', multiple=True)
+    retry_after = header_property('Retry-After', multiple=False)
+    server = header_property('Server', multiple=False)
+    strict_transport_security = header_property(
+        'Strict-Transport-Security', multiple=False)
+    vary = header_property('Vary', multiple=True)
+    www_authenticate = header_property('WWW-Authenticate', multiple=True)
+    x_content_type_options = header_property(
+        'X-Content-Type-Options', multiple=False)
+    x_frame_options = header_property('X-Frame-Options', multiple=False)
 
     def __new__(
             cls,
@@ -127,9 +211,9 @@ class ResponseHeaders(MutableMapping[str, str]):
         return f"<{self.__class__.__name__}: [{len(self)}]>"
 
     def __getitem__(self, name: str) -> str:
-        name = name.title()
-        if name == "Set-Cookie" and self._cookies:
-            # The only header with several values: one per cookie.
+        name = name.lower()
+        if name == "set-cookie" and self._cookies:
+            # The cookies can not be merged into a single value.
             return tuple(  # type: ignore[return-value]
                 self._cookies.as_headers())
         return self._headers[name]
@@ -143,8 +227,8 @@ class ResponseHeaders(MutableMapping[str, str]):
     def __contains__(  # type: ignore[override]
             self, name: str
     ) -> bool:
-        name = name.title()
-        if name == "Set-Cookie":
+        name = name.lower()
+        if name == "set-cookie":
             return bool(self._cookies)
         return name in self._headers
 
@@ -152,15 +236,11 @@ class ResponseHeaders(MutableMapping[str, str]):
         return bool(self._headers) or bool(self._cookies)
 
     def __setitem__(self, name: str, value: str) -> None:
-        name = name.title()
-        if name == 'Set-Cookie':
-            raise KeyError("Set-Cookie: use the 'cookies' attribute.")
-        check_header(name, value)
-        self._headers[name] = value
+        type(self).get_property(name).write(self, value)
 
     def __delitem__(self, name: str) -> None:
-        name = name.title()
-        if name == "Set-Cookie" and self._cookies:
+        name = name.lower()
+        if name == "set-cookie" and self._cookies:
             self._cookies = None
         else:
             del self._headers[name]
@@ -188,18 +268,28 @@ class ResponseHeaders(MutableMapping[str, str]):
 
     __copy__ = copy
 
-    def add(self, name: str, value: str, merge: bool = True) -> None:
-        """Merge the value with the existing one, if the header allows it."""
-        if merge and name in self and (
-                name.title() not in SINGLE_VALUE_HEADERS):
-            self[name] += ", " + value
+    def add(self, header: HeaderT, value: str | None = None) -> None:
+        """Add a value to the existing ones.
+
+        It replaces the existing one if the header can only have a single
+        value. An object like a `Link` or a `Cookie` is given alone: it knows
+        its own name.
+        """
+        if isinstance(header, Cookie):
+            self.cookies[header.name] = header
+            return
+        if isinstance(header, str):
+            name = header
         else:
-            self[name] = value
+            name, value = header.header_name, header.as_header()
+        if value is None:
+            raise TypeError(f"Header {name!r} has no value.")
+        type(self).get_property(name).add(self, value)
 
     def __iter__(self) -> Iterator[str]:
         yield from self._headers.keys()
         if self._cookies:
-            yield "Set-Cookie"
+            yield "set-cookie"
 
     def items(  # type: ignore[override]
             self
@@ -208,7 +298,7 @@ class ResponseHeaders(MutableMapping[str, str]):
         if self._cookies:
             # Set-Cookie can't be folded: one pair per cookie.
             for value in self._cookies.as_headers():
-                yield check_header("Set-Cookie", value)
+                yield "set-cookie", value
 
     def values(self) -> Iterator[str]:  # type: ignore[override]
         for _, value in self.items():
@@ -219,10 +309,11 @@ class ResponseHeaders(MutableMapping[str, str]):
         # comparison casts it to a dict and would only keep the last one.
         if not isinstance(other, Mapping):
             return NotImplemented
-        headers, others = dict(self), dict(other)
+        headers = dict(self)
+        others = {name.lower(): value for name, value in dict(other).items()}
         # The order of the cookies does not matter.
         return (
-            sorted(headers.pop("Set-Cookie", ())) ==
-            sorted(others.pop("Set-Cookie", ())) and
+            sorted(headers.pop("set-cookie", ())) ==
+            sorted(others.pop("set-cookie", ())) and
             headers == others
         )

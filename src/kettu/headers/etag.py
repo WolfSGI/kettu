@@ -11,6 +11,11 @@ class ETag(NamedTuple):
     value: str
     weak: bool = False
 
+    # Not an attribute: it would be a field of the tuple.
+    @property
+    def header_name(self) -> str:
+        return "ETag"
+
     def as_header(self) -> str:
         if self.weak:
             return f'W/"{self.value}"'
