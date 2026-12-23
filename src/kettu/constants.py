@@ -41,5 +41,6 @@ SINGLE_VALUE_HEADERS = frozenset(
         "Location",
         "Retry-After",
         "Server",
+        "Set-Cookie",
     )
 )

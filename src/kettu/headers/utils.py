@@ -12,12 +12,13 @@ from kettu.exceptions import ParsingException
 _token = r"([\w!#$%&'*+\-.^_`|~]+)"
 _quoted = r'"((?:[^"\\]|\\.)*)"'
 _param = re.compile(rf";\s*{_token}=(?:{_token}|{_quoted})", re.ASCII)
-_is_token = re.compile(_token, re.ASCII).fullmatch
+is_token = re.compile(_token, re.ASCII).fullmatch
 _escaped = re.compile(r'\\(["\\])')
 # An unterminated quoted string goes up to the end of the value.
 _list_item = re.compile(
     r'(?:[^,"]|"(?:[^"\\]|\\.?)*(?:"|\Z))+', re.DOTALL)
 _newline = re.compile(r"\r\n|\r|\n")
+_is_host = re.compile(r"[A-Za-z0-9._:\[\]-]+").fullmatch
 _lone_percent = re.compile(r"%(?![0-9A-Fa-f]{2})")
 
 
@@ -53,7 +54,7 @@ def quote_parameter(value: str) -> str:
 
     This is the reverse operation of the parsing done by `parse_header`.
     """
-    if _is_token(value):
+    if is_token(value):
         return value
     # A raw newline would allow a header injection.
     return quote_string(_newline.sub("%0D%0A", value))
@@ -80,7 +81,7 @@ def encode_uri(value: str) -> str:
     return urlunsplit((scheme, netloc, path, query, fragment))
 
 
-def parse_list_header(value: str) -> tuple[str]:
+def parse_list_header(value: str) -> tuple[str, ...]:
     return tuple((dequote(header) for header in parse_http_list(value)))
 
 
@@ -141,29 +142,25 @@ def cast_http_datetime(value: str | datetime) -> str:
     return serialize_http_datetime(value)
 
 
-def parse_port(value: str) -> int | None:
-    # RFC 3986 § 3.2.3 : the port can be empty.
-    if not value:
-        return None
-    if not (value.isascii() and value.isdigit() and len(value) <= 5):
-        raise ParsingException("Port is malformed.")
-    return int(value)
-
-
-def parse_host(value: str) -> tuple[str | None, int | None]:
-    # RFC 3986 § 3.2.2
-    # IP-literal containing an IPv6 (or later) address
-    if value.startswith('['):
-        # In cast of an IP-Literal, we keep the brackets.
-        pos = value.rfind(']:')
-        # Does it contain a port ?
-        if pos != -1:
-            return value[:pos + 1], parse_port(value[pos + 2:])
-        return value, None
-
-    # Basic domain or IPv4, with or without port
-    name, _, port = value.partition(':')
-    return name, parse_port(port)
+def parse_host(value: str) -> tuple[str, int | None]:
+    """The name is lowercased. An IPv6 address keeps its brackets."""
+    # `urlsplit` accepts any character in a name.
+    if not _is_host(value):
+        raise ParsingException("Host is malformed.")
+    try:
+        parts = urlsplit("//" + value)
+    except ValueError as exc:
+        raise ParsingException("Host is malformed.") from exc
+    try:
+        port = parts.port
+    except ValueError as exc:
+        raise ParsingException("Port is malformed.") from exc
+    host = parts.hostname
+    if host is None:
+        raise ParsingException("Host is malformed.")
+    if value.startswith("["):
+        host = f"[{host}]"
+    return host, port
 
 
 def parse_wsgi_path(path: str) -> str:

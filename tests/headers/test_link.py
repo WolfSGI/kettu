@@ -120,6 +120,7 @@ def test_link_parameters_parsing():
     '</a>; rel="b',
     "</a>; rel=b; title*=foo",
     "</a>; rel=b; title*=nope'fr'foo",
+    "</a>; rel=b; title*=ISO-8859-1'fr'%E9",
     "</a>; rel=b; title*=UTF-8'fr'%FF",
 ])
 def test_link_malformed(header):
@@ -127,6 +128,12 @@ def test_link_malformed(header):
         Link.from_string(header)
     with pytest.raises(ParsingException):
         Links.from_string(header)
+
+
+@pytest.mark.parametrize('charset', ['UTF-8', 'utf-8'])
+def test_link_extended_title(charset):
+    link = Link.from_string(f"</a>; rel=b; title*={charset}'fr'%C3%A9t%C3%A9")
+    assert link.title_star == ('fr', 'été')
 
 
 def test_link_expects_a_single_one():

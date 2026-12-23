@@ -1,5 +1,6 @@
 from functools import lru_cache
-from typing import Any, NamedTuple, Union, Sequence
+from collections.abc import Sequence
+from typing import Any, NamedTuple, TypeVar
 from langcodes.data_dicts import (
     LANGUAGE_REPLACEMENTS, LIKELY_SUBTAGS, TERRITORY_REPLACEMENTS)
 from langcodes.tag_parser import normalize_characters, parse_tag
@@ -38,8 +39,8 @@ def parse_language_tag(value: str) -> LanguageTag:
     """
     # Some replacements apply to a whole tag: 'zh-min-nan' gives 'nan'.
     value = LANGUAGE_REPLACEMENTS.get(normalize_characters(value), value)
-    found = {}
-    others = []
+    found: dict[str, Any] = {}
+    others: list[str] = []
     for kind, subtag in parse_tag(value):
         if kind == 'language':
             # The replacement can hold a script: 'sh' gives 'sr-Latn'.
@@ -99,16 +100,16 @@ class Language:
         except ValueError as exc:
             raise ParsingException("Language tag is malformed.") from exc
 
-    def __str__(self):
+    def __str__(self) -> str:
         if self.language is None:
             return "*"
         return self.language.to_tag()
 
-    def as_header(self):
+    def as_header(self) -> str:
         return f"{str(self)};q={self.quality}"
 
     @classmethod
-    def caster(cls, value: "str | Language"):
+    def caster(cls, value: "str | Language") -> str:
         if isinstance(value, Language):
             return value.as_header()
         return cls.from_string(value).as_header()
@@ -154,7 +155,7 @@ class Language:
             mine.likely_script == theirs.likely_script
         )
 
-    def match_level(self, other: Union[str, 'Language']) -> int:
+    def match_level(self, other: 'str | Language') -> int:
         """How precisely this range matches a language, 0 being no match.
 
         1: wildcard
@@ -176,22 +177,25 @@ class Language:
             return 2
         return 0
 
-    def match(self, other: Union[str, 'Language']) -> bool:
+    def match(self, other: 'str | Language') -> bool:
         return self.match_level(other) > 0
+
+
+LanguageT = TypeVar("LanguageT", bound=str | Language)
 
 
 class Languages(tuple[Language, ...]):
 
-    def __new__(cls, values: Sequence[Language]):
+    def __new__(cls, values: Sequence[Language]) -> 'Languages':
         if values:
             return super().__new__(cls, sorted(values))
         return super().__new__(cls, (Language('*'),))
 
-    def as_header(self):
+    def as_header(self) -> str:
         return ','.join((lang.as_header() for lang in self))
 
     @classmethod
-    def from_string(cls, header: str):
+    def from_string(cls, header: str) -> 'Languages':
         langs = [
             Language.from_string(value.strip())
             for value in header.split(',') if value.strip()
@@ -201,7 +205,7 @@ class Languages(tuple[Language, ...]):
         return cls(langs)
 
     @classmethod
-    def caster(cls, value: "str | Languages"):
+    def caster(cls, value: "str | Languages") -> str:
         if isinstance(value, Languages):
             return value.as_header()
         return cls.from_string(value).as_header()
@@ -210,7 +214,8 @@ class Languages(tuple[Language, ...]):
             self, candidate: str | Language) -> tuple[Language | None, int]:
         if isinstance(candidate, str):
             candidate = Language(candidate)
-        best, best_level = None, 0
+        best: Language | None = None
+        best_level = 0
         for accepted in self:
             level = accepted.match_level(candidate)
             if level == 2 and not accepted.quality:
@@ -228,7 +233,10 @@ class Languages(tuple[Language, ...]):
         accepted, _ = self._range_for(candidate)
         return accepted.quality if accepted is not None else 0.0
 
-    def _select(self, ranges):
+    def _select(
+            self,
+            ranges: Sequence[tuple[LanguageT, Language | None, int]]
+    ) -> tuple[LanguageT, Language] | tuple[None, None]:
         """Preferred candidate, along with the range that accepted it."""
         for accepted in self:
             if not accepted.quality:
@@ -243,10 +251,10 @@ class Languages(tuple[Language, ...]):
 
     def negotiate(
             self,
-            supported: Sequence[str | Language],
+            supported: Sequence[LanguageT],
             *,
             strict: bool = True
-    ):
+    ) -> LanguageT | None:
         """Return the preferred candidate or None if none is acceptable.
 
         For a same range, the most precise match wins. The order of

@@ -1,29 +1,33 @@
-from typing import Mapping, Any, Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any, TypeVar
 from frozendict import frozendict
 from kettu.exceptions import ParsingException
 from kettu.headers.constants import WEIGHT, Specificity
-from kettu.types import MIMEType
 from kettu.headers.utils import (
-    parse_header, quote_parameter, split_header)
+    is_token, parse_header, quote_parameter, split_header)
 
 
 class ContentType:
     __slots__ = ("mimetype", "options")
 
-    mimetype: MIMEType
+    mimetype: str
     options: Mapping[str, str]
 
     def __init__(
             self,
-            mimetype: MIMEType,
+            mimetype: str,
             options: Mapping[str, str],
     ):
         self.mimetype = mimetype
         self.options = options
 
     @classmethod
-    def from_string(cls, value: str):
+    def from_string(cls, value: str) -> "ContentType":
         mimetype, params = parse_header(value)
+        maintype, _, subtype = mimetype.partition("/")
+        if not (is_token(maintype) and is_token(subtype)) or (
+                "*" in (maintype, subtype)):
+            raise ParsingException("Content type is malformed.")
         return cls(
             mimetype=mimetype,
             options=frozendict(params)
@@ -36,15 +40,15 @@ class ContentType:
         )
 
     @classmethod
-    def caster(cls, value: "str | ContentType"):
+    def caster(cls, value: "str | ContentType") -> str:
         if isinstance(value, ContentType):
             return value.as_header()
         return cls.from_string(value).as_header()
 
-    def __bool__(self):
+    def __bool__(self) -> bool:
         return bool(self.mimetype)
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.as_header()
 
     def __eq__(self, other: Any) -> bool:
@@ -60,11 +64,12 @@ class ContentType:
 
 class MediaType(ContentType):
     __slots__ = (
-        "specificity", "maintype", "subtype", "quality")
+        "specificity", "maintype", "subtype", "quality", "required")
 
     maintype: str
     subtype: str
-    specificity: Specificity
+    specificity: tuple[Specificity, int]
+    required: Mapping[str, str]
 
     def __init__(
             self,
@@ -78,29 +83,31 @@ class MediaType(ContentType):
         self.maintype = maintype
         self.subtype = subtype
 
+        # Clients often ask for a charset the candidates do not declare.
+        self.required = {
+            name: value for name, value in options.items()
+            if name != "charset"
+        }
         if maintype == "*" and subtype == "*":
-            self.specificity = Specificity.NONSPECIFIC
+            specificity = Specificity.NONSPECIFIC
         elif subtype == "*":
-            self.specificity = Specificity.PARTIALLY_SPECIFIC
+            specificity = Specificity.PARTIALLY_SPECIFIC
         else:
-            self.specificity = Specificity.SPECIFIC
+            specificity = Specificity.SPECIFIC
+        # RFC 9110 § 12.5.1 : the parameters make a range more specific.
+        self.specificity = specificity, len(self.required)
         super().__init__(mimetype, options)
 
     @classmethod
-    def from_string(cls, value: str):
+    def from_string(cls, value: str) -> "MediaType":
         mimetype, params = parse_header(value)
         if mimetype == "*":
-            maintype = "*"
-            subtype = "*"
-        elif "/" in mimetype:
-            maintype, _, subtype = mimetype.partition("/")
-            if not subtype:
-                subtype = "*"
-            elif maintype == '*' and subtype != '*':
-                raise ParsingException("Media type is malformed.")
-        else:
-            maintype = mimetype
-            subtype = "*"
+            # Not valid, but java clients send it: 'text/html, *; q=.2'
+            mimetype = "*/*"
+        maintype, _, subtype = mimetype.partition("/")
+        if not (is_token(maintype) and is_token(subtype)) or (
+                maintype == "*" and subtype != "*"):
+            raise ParsingException("Media type is malformed.")
 
         q = params.pop('q', None)
         if q is not None:
@@ -124,7 +131,9 @@ class MediaType(ContentType):
         return header
 
     @classmethod
-    def caster(cls, value: "str | MediaType"):
+    def caster(  # type: ignore[override]
+            cls, value: "str | MediaType"
+    ) -> str:
         if isinstance(value, MediaType):
             return value.as_header()
         return cls.from_string(value).as_header()
@@ -137,27 +146,32 @@ class MediaType(ContentType):
         raise TypeError()
 
     def match(self, other: str | ContentType) -> bool:
-        if isinstance(other, ContentType):
-            other = other.mimetype
-        if self.specificity == Specificity.NONSPECIFIC:
+        if not isinstance(other, ContentType):
+            other = ContentType.from_string(other)
+        if not self.required.items() <= other.options.items():
+            return False
+        if self.maintype == "*":
             return True
-        if self.specificity == Specificity.PARTIALLY_SPECIFIC:
-            return other.partition('/')[0] == self.maintype
-        return self.mimetype == other
+        if self.subtype == "*":
+            return other.mimetype.partition('/')[0] == self.maintype
+        return self.mimetype == other.mimetype
+
+
+CandidateT = TypeVar("CandidateT", bound=str | ContentType)
 
 
 class Accept(tuple[MediaType, ...]):
 
-    def __new__(cls, values: Sequence[MediaType]):
+    def __new__(cls, values: Sequence[MediaType]) -> "Accept":
         if values:
             return super().__new__(cls, sorted(values))
         return super().__new__(cls, (MediaType('*', '*', {}),))
 
-    def as_header(self):
+    def as_header(self) -> str:
         return ','.join((media.as_header() for media in self))
 
     @classmethod
-    def from_string(cls, header: str):
+    def from_string(cls, header: str) -> "Accept":
         medias = [
             MediaType.from_string(value) for value in split_header(header)
         ]
@@ -166,19 +180,22 @@ class Accept(tuple[MediaType, ...]):
         return cls(medias)
 
     @classmethod
-    def caster(cls, value: "str | Accept"):
+    def caster(cls, value: "str | Accept") -> str:
         if isinstance(value, Accept):
             return value.as_header()
         return cls.from_string(value).as_header()
 
-    def _range_for(self, candidate: str | MediaType) -> MediaType | None:
+    def _range_for(self, candidate: str | ContentType) -> MediaType | None:
+        # Parsed only once, whatever the number of ranges is.
+        if not isinstance(candidate, ContentType):
+            candidate = ContentType.from_string(candidate)
         return max(
             (media for media in self if media.match(candidate)),
             key=lambda media: media.specificity,
             default=None
         )
 
-    def quality_of(self, candidate: str | MediaType) -> float:
+    def quality_of(self, candidate: str | ContentType) -> float:
         """Quality of a candidate, 0 meaning "not acceptable".
 
         RFC 9110 § 12.5.1 : the most specific range takes precedence.
@@ -186,7 +203,7 @@ class Accept(tuple[MediaType, ...]):
         accepted = self._range_for(candidate)
         return accepted.quality if accepted is not None else 0.0
 
-    def negotiate(self, supported: Sequence[str | MediaType]):
+    def negotiate(self, supported: Sequence[CandidateT]) -> CandidateT | None:
         """Return the preferred candidate or None if none is acceptable.
 
         The order of `supported` settles the ties.

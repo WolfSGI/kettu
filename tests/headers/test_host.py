@@ -37,8 +37,24 @@ def test_host_empty_port():
 
 
 @pytest.mark.parametrize('value', [
-    'a:abc', 'a:+80', '[::1]:abc', 'a:' + '9' * 5000])
+    'a:abc', 'a:80:90', 'a:99999', '[::1]:abc', 'a:' + '9' * 5000])
 def test_host_malformed_port(value):
     with pytest.raises(ParsingException) as exc:
         parse_host(value)
     assert str(exc.value) == 'Port is malformed.'
+
+
+def test_host_name():
+    assert parse_host('my_app:8000') == ('my_app', 8000)
+    # The names are case-insensitive.
+    assert parse_host('Example.COM') == ('example.com', None)
+
+
+@pytest.mark.parametrize('value', [
+    '', ':80', 'evil.com/path', 'user@host', '<script>', 'a, b', 'a\n',
+    'caf\xe9.fr', 'a:+80', '[::1', '[::1]x', '[]', '[zz]',
+])
+def test_host_malformed(value):
+    with pytest.raises(ParsingException) as exc:
+        parse_host(value)
+    assert str(exc.value) == 'Host is malformed.'

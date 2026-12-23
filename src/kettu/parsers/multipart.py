@@ -54,12 +54,18 @@ class Multipart:
         "_current_charset",
     )
 
+    # A buffer for a text, a file with additional attributes otherwise.
+    _current: t.Any
+    _current_headers: dict[bytes, bytes]
+    _current_params: dict[bytes, bytes]
+    _current_charset: str | None
+
     def __init__(
             self,
             content_type: str,
             *,
             charsets: t.Iterable[str] = SUPPORTED_CHARSETS
-    ):
+    ) -> None:
         self._charsets = frozenset(map(charset_key, charsets))
         try:
             self._parser = Parser(self, content_type.encode())
@@ -68,7 +74,7 @@ class Multipart:
         self._complete = False
         self.form: list[tuple[str, t.Any]] = []
 
-    def feed_data(self, data: bytes):
+    def feed_data(self, data: bytes) -> None:
         try:
             self._parser.feed_data(data)
         except ParsingException:
@@ -76,19 +82,19 @@ class Multipart:
         except ValueError as exc:
             raise ParsingException("Multipart body is malformed.") from exc
 
-    def close(self):
+    def close(self) -> None:
         """Check that the final boundary was reached."""
         if not self._complete:
             raise ParsingException("Multipart body is truncated.")
 
-    def on_part_begin(self):
+    def on_part_begin(self) -> None:
         self._current_headers = {}
 
-    def on_header(self, field: bytes, value: bytes):
+    def on_header(self, field: bytes, value: bytes) -> None:
         # Header names are case-insensitive.
         self._current_headers[field.lower()] = value
 
-    def on_headers_complete(self):
+    def on_headers_complete(self) -> None:
         disposition_type, params = parse_content_disposition(
             self._current_headers.get(b"content-disposition", b"")
         )
@@ -97,8 +103,8 @@ class Multipart:
 
         self._current_params = params
         # RFC 7578 § 4.4 : text/plain is the default.
-        content_type = self._current_headers.get(
-            b"content-type", b"text/plain")
+        content_type = (
+            self._current_headers.get(b"content-type") or b"text/plain")
         parsed = ContentType.from_string(content_type.decode("latin-1"))
 
         # A part is a file if it has a filename, even an empty one.
@@ -123,7 +129,7 @@ class Multipart:
             self._current_charset = charset
             self._current = bytearray()
 
-    def on_data(self, data: bytes):
+    def on_data(self, data: bytes) -> None:
         if self._current_charset is None:
             self._current.write(data)
             self._current.size += len(data)
@@ -132,7 +138,7 @@ class Multipart:
             # in the middle of a multibyte character.
             self._current += data
 
-    def on_part_complete(self):
+    def on_part_complete(self) -> None:
         name = self._current_params.get(b"name", b"").decode()
         if self._current_charset is None:
             self._current.seek(0)
@@ -151,5 +157,5 @@ class Multipart:
                 (name, self._current.decode(self._current_charset)))
         self._current = None
 
-    def on_body_complete(self):
+    def on_body_complete(self) -> None:
         self._complete = True

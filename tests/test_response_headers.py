@@ -50,12 +50,22 @@ def test_location_property():
         'Location': '/somepath'
     }
 
-    # location assignment will not encode the url.
+    # location assignment encodes the url.
     headers.location = "http://search.co.uk/my query?param=песец"
-    assert headers.location == (
-        "http://search.co.uk/my query?param=песец"
+    encoded = (
+        "http://search.co.uk/my%20query"
+        "?param=%D0%BF%D0%B5%D1%81%D0%B5%D1%86"
     )
+    assert headers.location == encoded
     assert len(headers) == 1
+
+    # What is already encoded is kept.
+    headers.location = encoded
+    assert headers.location == encoded
+
+    # The mapping gives a full control on the value.
+    headers['Location'] = '/my query'
+    assert headers.location == '/my query'
 
 
 def test_etag_property():
@@ -90,11 +100,14 @@ def test_content_type_property():
     del headers.content_type
     assert headers == {}
 
-    headers.content_type = "whatever"
+    headers.content_type = "text/plain"
     headers.content_type = "text/html; charset=UTF-8"
     assert headers == {
         'Content-Type': "text/html;charset=UTF-8"
     }
+
+    with pytest.raises(ParsingException):
+        headers.content_type = "html"
 
 
 def test_expires_property():
@@ -287,9 +300,9 @@ def test_cookies_and_links_in_mapping():
     ]
     assert headers['link'] == '</next>; rel=next'
 
-    # There can be several cookies: no single value to return.
-    with pytest.raises(KeyError, match='cookies'):
-        headers['Set-Cookie']
+    assert headers['set-cookie'] == ('a=b; Path=/', 'c=d; Path=/')
+
+    # The cookies are only written through the attribute.
     with pytest.raises(KeyError, match='cookies'):
         headers['Set-Cookie'] = 'a=b'
 
@@ -420,3 +433,30 @@ def test_dates_as_strings(name):
     assert getattr(headers, name) == 'Wed, 21 Oct 2015 07:28:00 GMT'
     with pytest.raises(ParsingException):
         setattr(headers, name, 'tomorrow')
+
+
+def test_set_cookie_in_mapping():
+    headers = ResponseHeaders({'X-Header': 'test'})
+    assert headers.get('Set-Cookie') is None
+    with pytest.raises(KeyError):
+        headers['Set-Cookie']
+    with pytest.raises(KeyError):
+        del headers['Set-Cookie']
+
+    headers.cookies.set('a', 'b')
+    headers.cookies.set('c', 'd')
+    cookies = ('a=b; Path=/', 'c=d; Path=/')
+    assert headers.get('Set-Cookie') == cookies
+    assert dict(headers) == {'X-Header': 'test', 'Set-Cookie': cookies}
+    assert headers == dict(headers)
+
+    assert headers.pop('Set-Cookie', None) == cookies
+    assert not headers.cookies
+    assert headers == {'X-Header': 'test'}
+
+
+def test_set_cookie_can_not_be_added():
+    headers = ResponseHeaders()
+    headers.cookies.set('a', 'b')
+    with pytest.raises(KeyError, match='cookies'):
+        headers.add('Set-Cookie', 'c=d')

@@ -80,7 +80,9 @@ def test_missing_or_empty(name):
     empty = DictHeaders([(getattr(RequestHeaders, name).name, '')])
     for headers in (DictHeaders([]), empty):
         value = getattr(headers, name)
-        if name in ('accept', 'accept_language'):
+        if name == 'accept':
+            assert value.negotiate(('a/b',)) == 'a/b'
+        elif name == 'accept_language':
             assert value.negotiate(('fr',)) == 'fr'
         else:
             assert value is None

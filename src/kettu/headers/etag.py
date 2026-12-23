@@ -16,18 +16,18 @@ class ETag(NamedTuple):
             return f'W/"{self.value}"'
         return f'"{self.value}"'
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.as_header()
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         return hash(self.value)
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         if isinstance(other, str):
             return self.value == other
         return tuple.__eq__(self, other)
 
-    def __ne__(self, other):
+    def __ne__(self, other: object) -> bool:
         # The method inherited from tuple ignores our __eq__.
         return not self == other
 
@@ -52,7 +52,7 @@ class ETag(NamedTuple):
         return weak or not (self.weak or other.weak)
 
     @classmethod
-    def caster(cls, value: "str | ETag"):
+    def caster(cls, value: "str | ETag") -> str:
         if isinstance(value, ETag):
             return value.as_header()
         return cls.from_string(value).as_header()
@@ -84,7 +84,7 @@ class ETags(frozenset[ETag]):
         return cls(etags)
 
     @classmethod
-    def caster(cls, value: "str | ETags"):
+    def caster(cls, value: "str | ETags") -> str:
         if isinstance(value, ETags):
             return value.as_header()
         return cls.from_string(value).as_header()

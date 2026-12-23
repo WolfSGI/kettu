@@ -1,19 +1,27 @@
 import urllib.parse
-from collections.abc import Callable
-from typing import Any, Sequence, Literal
+from collections.abc import Callable, Sequence, Set
+from typing import Any, Literal, TypeVar, overload
 from frozendict import frozendict
 from kettu.exceptions import ParsingException
 
+
+D = TypeVar("D")
 
 MISSING: Any = object()
 
 
 class Query(frozendict[str, Sequence[str]]):
-    TRUE_STRINGS: set[str] = frozenset(("t", "true", "yes", "1", "on"))
-    FALSE_STRINGS: set[str] = frozenset(("f", "false", "no", "0", "off"))
-    NONE_STRINGS: set[str] = frozenset(("n", "none", "null"))
+    TRUE_STRINGS: Set[str] = frozenset(("t", "true", "yes", "1", "on"))
+    FALSE_STRINGS: Set[str] = frozenset(("f", "false", "no", "0", "off"))
+    NONE_STRINGS: Set[str] = frozenset(("n", "none", "null"))
 
-    def get(self, name: str, default=None):
+    @overload
+    def get(self, name: str) -> str | None: ...
+
+    @overload
+    def get(self, name: str, default: D) -> str | D: ...
+
+    def get(self, name: str, default: Any = None) -> Any:
         """Return the first value of the found list."""
         return super().get(name, [default])[0]
 
@@ -49,17 +57,35 @@ class Query(frozendict[str, Sequence[str]]):
             return None
         raise ValueError(value)
 
-    def as_bool(self, key: str, default: Any = MISSING) -> bool | None:
+    @overload
+    def as_bool(self, key: str) -> bool | None: ...
+
+    @overload
+    def as_bool(self, key: str, default: D) -> bool | None | D: ...
+
+    def as_bool(self, key: str, default: Any = MISSING) -> Any:
         """Cast the first value. `KeyError` is raised if the parameter is
         missing and has no default, `ParsingException` if it is malformed.
         """
         return self._cast(key, self._to_bool, "a boolean", default)
 
-    def as_int(self, key: str, default: Any = MISSING) -> int:
+    @overload
+    def as_int(self, key: str) -> int: ...
+
+    @overload
+    def as_int(self, key: str, default: D) -> int | D: ...
+
+    def as_int(self, key: str, default: Any = MISSING) -> Any:
         """Cast the first value, with the same errors as `as_bool`."""
         return self._cast(key, int, "an integer", default)
 
-    def as_float(self, key: str, default: Any = MISSING) -> float:
+    @overload
+    def as_float(self, key: str) -> float: ...
+
+    @overload
+    def as_float(self, key: str, default: D) -> float | D: ...
+
+    def as_float(self, key: str, default: Any = MISSING) -> Any:
         """Cast the first value, with the same errors as `as_bool`."""
         return self._cast(key, float, "a number", default)
 
@@ -71,7 +97,7 @@ class Query(frozendict[str, Sequence[str]]):
         strict_parsing: bool = False,
         encoding: str = "utf-8",
         errors: Literal["strict", "replace", "ignore"] = "replace",
-        max_num_fields: int = None,
+        max_num_fields: int | None = None,
         separator: str = "&",
     ) -> "Query":
         if not value:

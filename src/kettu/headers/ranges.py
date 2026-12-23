@@ -1,5 +1,6 @@
 import re
-from typing import NamedTuple, Sequence
+from collections.abc import Iterable, Iterator
+from typing import NamedTuple
 from kettu.exceptions import ParsingException, RangeNotSatisfiable
 
 
@@ -33,10 +34,12 @@ def parse_range(value: str) -> tuple[int, int]:
     return start, stop
 
 
-def consolidate_ranges(ranges: Sequence[tuple[int, int]]):
-    ranges = iter(sorted(ranges))
-    current_start, current_stop = next(ranges)
-    for start, stop in ranges:
+def consolidate_ranges(
+        ranges: Iterable[tuple[int, int]]
+) -> Iterator[tuple[int, int]]:
+    ordered = iter(sorted(ranges))
+    current_start, current_stop = next(ordered)
+    for start, stop in ordered:
         if start > current_stop + 1:
             # Gap between segments: output current segment and start a new one.
             yield current_start, current_stop
@@ -48,6 +51,12 @@ def consolidate_ranges(ranges: Sequence[tuple[int, int]]):
 
 
 class Ranges(NamedTuple):
+    """The ranges of a `Range` header.
+
+    The unit is not checked: the framework must ignore the ones it does not
+    support (RFC 9110 § 14.2).
+    """
+
     unit: str
     values: tuple[tuple[int, int], ...]
 
@@ -70,7 +79,7 @@ class Ranges(NamedTuple):
         if not ranges:
             raise RangeNotSatisfiable(size)
         if merge:
-            ranges = consolidate_ranges(ranges)
+            ranges = list(consolidate_ranges(ranges))
         return self._replace(values=tuple(ranges))
 
     @classmethod

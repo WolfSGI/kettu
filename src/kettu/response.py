@@ -1,7 +1,8 @@
 import re
-from collections.abc import Mapping, MutableMapping
+from collections.abc import Callable, Iterator, Mapping, MutableMapping
+from typing import Any
 from kettu.constants import SINGLE_VALUE_HEADERS
-from kettu.headers import Cookies, ContentType, ETag, Links
+from kettu.headers import Cookies, ContentType, ETag, Links, encode_uri
 from kettu.headers.utils import cast_http_datetime
 from kettu.types import HeadersT
 
@@ -9,10 +10,10 @@ from kettu.types import HeadersT
 class Unset:
     """Missing value, evaluated as False."""
 
-    def __bool__(self):
+    def __bool__(self) -> bool:
         return False
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "UNSET"
 
 
@@ -29,22 +30,28 @@ def check_header(name: str, value: str) -> tuple[str, str]:
     return name, value
 
 
+def cast_location(value: str) -> str:
+    # The newlines would be silently removed by `encode_uri`.
+    check_header("Location", value)
+    return encode_uri(value)
+
+
 def header_property(
         name: str,
         *,
-        caster=None,
-        documentation="",
-):
+        caster: Callable[[Any], str] | None = None,
+        documentation: str = "",
+) -> property:
 
     name = name.title()
 
-    def getter(self):
+    def getter(self: "ResponseHeaders") -> str | Unset:
         try:
             return self[name]
         except KeyError:
             return UNSET
 
-    def setter(self, value):
+    def setter(self: "ResponseHeaders", value: Any) -> None:
         if value is None:
             self.pop(name, None)
             return
@@ -52,7 +59,7 @@ def header_property(
             value = caster(value)
         self[name] = value
 
-    def remover(self):
+    def remover(self: "ResponseHeaders") -> None:
         del self[name]
 
     return property(getter, setter, remover, documentation)
@@ -62,7 +69,7 @@ class ResponseHeaders(MutableMapping[str, str]):
     __slots__ = ("_cookies", "_headers")
 
     _cookies: Cookies | None
-    _headers: MutableMapping
+    _headers: dict[str, str]
 
     last_modified = header_property(
         'Last-Modified', caster=cast_http_datetime
@@ -89,13 +96,13 @@ class ResponseHeaders(MutableMapping[str, str]):
     )
 
     location = header_property(
-        'Location',
+        'Location', caster=cast_location
     )
 
     def __new__(
             cls,
             data: HeadersT | None = None
-    ):
+    ) -> "ResponseHeaders":
         if data is not None and isinstance(data, cls):
             return data
         inst = super().__new__(cls)
@@ -116,50 +123,55 @@ class ResponseHeaders(MutableMapping[str, str]):
             self._cookies = Cookies()
         return self._cookies
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<{self.__class__.__name__}: [{len(self)}]>"
 
-    def __getitem__(self, name: str):
+    def __getitem__(self, name: str) -> str:
         name = name.title()
-        if name == "Set-Cookie":
-            # There is one header per cookie.
-            raise KeyError("Set-Cookie: use the 'cookies' attribute.")
+        if name == "Set-Cookie" and self._cookies:
+            # The only header with several values: one per cookie.
+            return tuple(  # type: ignore[return-value]
+                self._cookies.as_headers())
         return self._headers[name]
 
-    def __len__(self):
+    def __len__(self) -> int:
         length = len(self._headers)
         if self._cookies:
             length += 1
         return length
 
-    def __contains__(self, name: str):
+    def __contains__(  # type: ignore[override]
+            self, name: str
+    ) -> bool:
         name = name.title()
         if name == "Set-Cookie":
             return bool(self._cookies)
         return name in self._headers
 
-    def __bool__(self):
+    def __bool__(self) -> bool:
         return bool(self._headers) or bool(self._cookies)
 
-    def __setitem__(self, name: str, value: str):
+    def __setitem__(self, name: str, value: str) -> None:
         name = name.title()
         if name == 'Set-Cookie':
             raise KeyError("Set-Cookie: use the 'cookies' attribute.")
         check_header(name, value)
         self._headers[name] = value
 
-    def __delitem__(self, name: str):
+    def __delitem__(self, name: str) -> None:
         name = name.title()
-        if name == "Set-Cookie":
+        if name == "Set-Cookie" and self._cookies:
             self._cookies = None
         else:
             del self._headers[name]
 
-    def clear(self):
+    def clear(self) -> None:
         self._headers.clear()
         self._cookies = None
 
-    def update(self, other: HeadersT = (), /, **kwargs: str):
+    def update(  # type: ignore[override]
+            self, other: HeadersT = (), /, **kwargs: str
+    ) -> None:
         """The cookies are merged by name, the other headers are replaced."""
         if isinstance(other, ResponseHeaders):
             self._headers.update(other._headers)
@@ -176,7 +188,7 @@ class ResponseHeaders(MutableMapping[str, str]):
 
     __copy__ = copy
 
-    def add(self, name: str, value: str, merge: bool = True):
+    def add(self, name: str, value: str, merge: bool = True) -> None:
         """Merge the value with the existing one, if the header allows it."""
         if merge and name in self and (
                 name.title() not in SINGLE_VALUE_HEADERS):
@@ -184,29 +196,33 @@ class ResponseHeaders(MutableMapping[str, str]):
         else:
             self[name] = value
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[str]:
         yield from self._headers.keys()
         if self._cookies:
             yield "Set-Cookie"
 
-    def items(self):
+    def items(  # type: ignore[override]
+            self
+    ) -> Iterator[tuple[str, str]]:
         yield from self._headers.items()
         if self._cookies:
             # Set-Cookie can't be folded: one pair per cookie.
             for value in self._cookies.as_headers():
                 yield check_header("Set-Cookie", value)
 
-    def values(self):
+    def values(self) -> Iterator[str]:  # type: ignore[override]
         for _, value in self.items():
             yield value
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         # items() can yield several Set-Cookie pairs: the inherited
         # comparison casts it to a dict and would only keep the last one.
         if not isinstance(other, Mapping):
             return NotImplemented
-        items = list(self.items())
-        others = list(other.items())
-        return len(items) == len(others) and all(
-            item in others for item in items
+        headers, others = dict(self), dict(other)
+        # The order of the cookies does not matter.
+        return (
+            sorted(headers.pop("Set-Cookie", ())) ==
+            sorted(others.pop("Set-Cookie", ())) and
+            headers == others
         )

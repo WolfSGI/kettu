@@ -15,7 +15,7 @@ class CORSPolicy:
     credentials: bool | None = None
     max_age: int | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.credentials and self.origin == "*":
             # The browsers reject this combination.
             raise ValueError("Credentials require an explicit origin.")

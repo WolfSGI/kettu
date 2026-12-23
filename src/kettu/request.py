@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable
 from datetime import datetime
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, NoReturn, TypeVar, overload
 from kettu.exceptions import ParsingException
 from kettu.headers import (
     Accept, Authorization, ContentType, Cookies, ETag, ETags, Languages,
@@ -9,6 +9,7 @@ from kettu.headers import (
 
 
 T = TypeVar("T")
+D = TypeVar("D")
 
 
 def parse_content_length(value: str) -> int:
@@ -23,24 +24,40 @@ def parse_if_range(value: str) -> ETag | datetime:
     return parse_http_datetime(value)
 
 
-class header(Generic[T]):
+class header(Generic[T, D]):
     """Read-only header, parsed at the first access.
 
     An empty value is the same as a missing one. `ParsingException` is raised
     if the value is malformed: the framework decides what to do.
     """
 
+    @overload
+    def __init__(self: "header[str, None]", name: str): ...
+
+    @overload
+    def __init__(self: "header[str, D]", name: str, *, default: D): ...
+
+    @overload
+    def __init__(
+            self: "header[T, None]", name: str, parser: Callable[[str], T]
+    ): ...
+
+    @overload
+    def __init__(
+            self, name: str, parser: Callable[[str], T], default: D
+    ): ...
+
     def __init__(
             self,
             name: str,
-            parser: Callable[[str], T] = str,
-            default: T | None = None
+            parser: Callable[[str], Any] = str,
+            default: Any = None
     ):
         self.name = name
         self.parser = parser
         self.default = default
 
-    def parse(self, raw: str | None) -> T | None:
+    def parse(self, raw: str | None) -> T | D:
         if not raw:
             return self.default
         try:
@@ -52,7 +69,13 @@ class header(Generic[T]):
             raise ParsingException(
                 f"{self.name}: Value is malformed.") from exc
 
-    def __get__(self, instance: Any, owner: type) -> T | None:
+    @overload
+    def __get__(self, instance: None, owner: type) -> "header[T, D]": ...
+
+    @overload
+    def __get__(self, instance: Any, owner: type) -> T | D: ...
+
+    def __get__(self, instance: Any, owner: type) -> Any:
         if instance is None:
             return self
         if self.name not in instance._parsed:
@@ -60,13 +83,13 @@ class header(Generic[T]):
                 instance.get_raw(self.name))
         return instance._parsed[self.name]
 
-    def __set__(self, instance: Any, value: Any):
+    def __set__(self, instance: Any, value: Any) -> NoReturn:
         raise AttributeError(f"{self.name} is read-only.")
 
 
 def merge_headers(headers: Iterable[tuple[str, str]]) -> dict[str, str]:
     """Merge the headers received several times. The names are lowercased."""
-    merged = {}
+    merged: dict[str, str] = {}
     for name, value in headers:
         name = name.lower()
         if name in merged:
@@ -81,12 +104,17 @@ class RequestHeaders(ABC):
     """The headers of a request, whatever the transport is.
 
     A framework only has to implement `get_raw`.
+
+    `Link` is left out on purpose: it is allowed in a request, but hardly ever
+    used there. A framework that needs it can add it in a subclass:
+
+        links = header("Link", Links.from_string)
     """
 
     __slots__ = ("_parsed",)
 
-    def __init__(self):
-        self._parsed = {}
+    def __init__(self) -> None:
+        self._parsed: dict[str, Any] = {}
 
     @abstractmethod
     def get_raw(self, name: str) -> str | None:

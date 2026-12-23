@@ -1,6 +1,7 @@
 import re
 from urllib.parse import quote, unquote_to_bytes
 from collections.abc import Iterable, Iterator, Sequence
+from typing import Any
 from kettu.exceptions import ParsingException
 from kettu.headers.utils import (
     quote_parameter, quote_string, quote_uri, unescape)
@@ -30,7 +31,7 @@ def split_links(value: str) -> Iterator[tuple[str, str]]:
         position = matched.end()
         if position < len(value) and value[position] != ',':
             raise ParsingException("Link is malformed.")
-        yield matched.groups()
+        yield matched[1], matched[2]
 
 
 def parse_link_params(value: str) -> Iterator[tuple[str, str | None]]:
@@ -43,13 +44,17 @@ def parse_link_params(value: str) -> Iterator[tuple[str, str | None]]:
 def parse_extended_value(value: str) -> tuple[str, str]:
     """Parse the charset'language'value form of RFC 8187.
 
-    The result is a tuple of the language and the decoded value.
+    The only charset is UTF-8. The result is a tuple of the language and the
+    decoded value.
     """
     try:
         charset, language, encoded = value.split("'", 2)
-        return language, unquote_to_bytes(encoded).decode(charset)
-    except (ValueError, LookupError) as exc:
+        decoded = unquote_to_bytes(encoded).decode("utf-8")
+    except ValueError as exc:
         raise ParsingException("Extended value is malformed.") from exc
+    if charset.lower() != "utf-8":
+        raise ParsingException("Extended value is not in UTF-8.")
+    return language, decoded
 
 
 class Link:
@@ -90,7 +95,7 @@ class Link:
         self.crossorigin = crossorigin
         self.extensions = extensions or None
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         if not isinstance(other, Link):
             return NotImplemented
         return all(
@@ -98,7 +103,7 @@ class Link:
             for name in self.__slots__
         )
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         # The extensions are left out: a dict is not hashable.
         return hash((
             self.target,
@@ -113,8 +118,8 @@ class Link:
 
     @classmethod
     def from_params(cls, target: str, params: str) -> 'Link':
-        values = {}
-        hreflang = []
+        values: dict[str, str | None] = {}
+        hreflang: list[str] = []
         for name, value in parse_link_params(params):
             if name == 'hreflang':
                 hreflang.append(value or '')
@@ -126,9 +131,10 @@ class Link:
         if rel is None:
             raise ParsingException("Link has no 'rel' parameter.")
 
-        title_star = values.pop('title*', None)
-        if title_star is not None:
-            title_star = parse_extended_value(title_star)
+        title_star = None
+        extended = values.pop('title*', None)
+        if extended is not None:
+            title_star = parse_extended_value(extended)
 
         crossorigin = None
         if 'crossorigin' in values:
@@ -221,6 +227,6 @@ class Links(list[Link]):
             value = cls.from_string(value)
         return cls(value).as_header()
 
-    def add(self, *args, **kwargs):
+    def add(self, *args: Any, **kwargs: Any) -> None:
         link = Link(*args, **kwargs)
         self.append(link)

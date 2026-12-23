@@ -1,4 +1,5 @@
 import pytest
+from kettu.exceptions import ParsingException
 from kettu.headers import ContentType
 
 
@@ -17,9 +18,23 @@ def test_content_type():
         'id': 'oc=jpbe0M2Yt4s@thumper.bellcore.com'
     }
 
-    ct = ContentType.from_string('')
-    assert ct.mimetype == ""
-    assert ct.options == {}
+
+@pytest.mark.parametrize('value', [
+    'image/svg+xml', 'application/vnd.api+json',
+    'application/x-www-form-urlencoded', 'Text/HTML',
+])
+def test_content_type_valid(value):
+    assert ContentType.from_string(value).mimetype == value.lower()
+
+
+@pytest.mark.parametrize('value', [
+    '', 'html', 'text/', '/html', 'a/b/c', 'a b/c', ';charset=utf-8',
+    '*', 'text/*', '*/*',
+])
+def test_content_type_malformed(value):
+    with pytest.raises(ParsingException) as exc:
+        ContentType.from_string(value)
+    assert str(exc.value) == 'Content type is malformed.'
 
 
 def test_content_type_as_string():

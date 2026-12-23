@@ -15,7 +15,11 @@
 - `Cookies.as_header()` is removed. Use `Cookies.as_headers()`, which yields
   one value per cookie.
 - `ResponseHeaders.items()` yields one `Set-Cookie` pair per cookie. Do not
-  turn it into a `dict`: only the last cookie would remain.
+  turn it into a `dict`: only the last cookie would remain. `dict(headers)`
+  keeps them all.
+- `ResponseHeaders["Set-Cookie"]` is a tuple, with one value per cookie. It is
+  the only header with several values. The cookies are still written through
+  the `cookies` attribute.
 - `ResponseHeaders` rejects `\r`, `\n` and `\0` in names and values with a
   `ValueError`. Cookies are checked by `items()`.
 - `ResponseHeaders.links` works like `etag`: it is assigned with a string or
@@ -50,6 +54,21 @@
 - `Ranges.resolve()` discards the ranges starting after the end, and raises
   `RangeNotSatisfiable` if none is left.
 - `bytes_multipart` is removed.
+- `parse_host()` raises `ParsingException` if the host is malformed, such as
+  `user@host`, `a/b` or `[::1`, or if the port is above 65535. The name is
+  lowercased.
+- `Accept`, `MediaType` and `ContentType` raise `ParsingException` if a type is
+  malformed, such as `html`, `text/`, `a/b/c` or `a b/c`. `ContentType` also
+  rejects an empty value and the wildcards. `Accept` still supports a single
+  `*`, sent by the default client of java.
+- `Accept`: the parameters of a range are no longer ignored, except `charset`.
+  `application/json;version=2` alone does not match `application/json` anymore,
+  and a range with parameters takes precedence over the same one without any.
+  `MediaType.specificity` is a tuple.
+- `Link`: UTF-8 is the only charset accepted in `title*`, as required by
+  RFC 8187.
+- `ResponseHeaders.location` encodes the URL with `encode_uri()`. What is
+  already encoded is kept. Use `headers["Location"]` to skip the encoding.
 - `encode_uri()` keeps the delimiters of the URI, such as `&`, `+` and `:`.
   `/s?a=1&b=2` became `/s?a=1%26b=2`, a single parameter. A value that contains
   a `&` must be encoded first, with `urllib.parse.urlencode`.
@@ -85,7 +104,8 @@
 - The `expires` and `last_modified` properties accept strings.
 - `Query.as_bool()`, `as_int()` and `as_float()` accept a `default`, for the
   missing parameters. They raise `ParsingException` on malformed values.
-- `py.typed`: the type checkers can use the annotations.
+- `py.typed`: the type checkers can use the annotations. Every function is
+  annotated.
 - `RangeNotSatisfiable`, with the `size` needed by a 416 response.
 - `ResponseHeaders` can be created from any mapping or iterable of pairs.
 
@@ -94,6 +114,8 @@
 - `Accept-Language`: every language sent by the clients was kept in memory
   forever. This could be used to exhaust the memory of the server.
 - `Accept`, `Accept-Language`: `q=1` and `q=0` were rejected.
+- `Accept`, `Accept-Language`: `q=.2` is supported. It is not valid, but it is
+  sent by the default client of java.
 - `Accept`, `Accept-Language`: a type or a language excluded with `q=0` could
   still be selected through a wildcard. The most specific range now sets the
   quality.
@@ -114,6 +136,8 @@
 - `ResponseHeaders`: `values()` failed with cookies, `clear()` kept the
   cookies and the links, and setting a missing property to `None` failed.
 - `CORSPolicy.preflight()`: `max_age` and `credentials` were missing.
+- `Accept`: a candidate with parameters (`text/html; charset=utf-8`) was never
+  matched by `text/html`, even to be excluded with `q=0`.
 - `Accept`: `te*/*` matched `text/html`, and the commas in quoted parameters
   split the value.
 - `parse_http_datetime()`: the dates without timezone, like the ones in the

@@ -75,7 +75,7 @@ def test_language_negotiation():
 
 @pytest.mark.parametrize('weight, quality', [
     ('0', 0.0), ('0.', 0.0), ('0.000', 0.0), ('0.5', 0.5), ('0.555', 0.555),
-    ('1', 1.0), ('1.', 1.0), ('1.0', 1.0), ('1.000', 1.0),
+    ('.5', 0.5), ('1', 1.0), ('1.', 1.0), ('1.0', 1.0), ('1.000', 1.0),
 ])
 @pytest.mark.parametrize('param', ['q', 'Q'])
 def test_languages_valid_weights(param, weight, quality):
@@ -84,7 +84,7 @@ def test_languages_valid_weights(param, weight, quality):
 
 
 @pytest.mark.parametrize('weight', [
-    '', '.5', '2', '1.1', '1.001', '0.1234', '1.0000', '-1', '01', 'abc',
+    '', '.', '2', '1.1', '1.001', '0.1234', '1.0000', '-1', '01', 'abc',
 ])
 def test_languages_invalid_weights(weight):
     with pytest.raises(ValueError):

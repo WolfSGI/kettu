@@ -27,7 +27,7 @@ def test_accept():
 
 @pytest.mark.parametrize('weight, quality', [
     ('0', 0.0), ('0.', 0.0), ('0.000', 0.0), ('0.5', 0.5), ('0.555', 0.555),
-    ('1', 1.0), ('1.', 1.0), ('1.0', 1.0), ('1.000', 1.0),
+    ('.5', 0.5), ('1', 1.0), ('1.', 1.0), ('1.0', 1.0), ('1.000', 1.0),
 ])
 @pytest.mark.parametrize('param', ['q', 'Q'])
 def test_accept_valid_weights(param, weight, quality):
@@ -36,11 +36,19 @@ def test_accept_valid_weights(param, weight, quality):
 
 
 @pytest.mark.parametrize('weight', [
-    '.5', '2', '1.1', '1.001', '0.1234', '1.0000', '-1', '01', 'abc',
+    '.', '2', '1.1', '1.001', '0.1234', '1.0000', '-1', '01', 'abc',
 ])
 def test_accept_invalid_weights(weight):
     with pytest.raises(ValueError):
         Accept.from_string(f'text/html;q={weight}')
+
+
+def test_accept_java_default():
+    # Neither '*' nor '.2' are valid.
+    accept = Accept.from_string(
+        'text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2')
+    assert accept.quality_of('text/html') == 1
+    assert accept.quality_of('application/json') == 0.2
 
 
 def test_accept_null_weight_is_an_exclusion():
@@ -107,11 +115,10 @@ def test_mediatype_quality():
 
 
 def test_accept_main_type_is_not_a_pattern():
-    for value in ('te*/*', 't?xt/*', '[t]ext/*', 'tex/*'):
+    for value in ('te*/*', 'tex/*'):
         accept = Accept.from_string(value)
         assert accept.negotiate(('text/html',)) is None
     assert Accept.from_string('text/*').negotiate(('text/html',))
-    assert Accept.from_string('text').negotiate(('text/html',))
     assert not Accept.from_string('text/*').negotiate(('textual/html',))
 
 
@@ -126,14 +133,11 @@ def test_accept_commas_in_quotes():
     assert Accept.from_string('a/b, c/d;x="1, e/f') == ('a/b', 'c/d')
 
 
-@pytest.mark.parametrize('value, header', [
-    ('*', '*/*'),
-    ('text', 'text/*'),
-    ('text/', 'text/*'),
-])
-def test_mediatype_abbreviated(value, header):
-    assert MediaType.from_string(value).as_header() == header
-    assert Accept.from_string(value).negotiate(('text/html',)) == 'text/html'
+def test_mediatype_abbreviated_wildcard():
+    # Sent by the default client of java.
+    assert MediaType.from_string('*').as_header() == '*/*'
+    accept = Accept.from_string('image/gif, *; q=0.2')
+    assert accept.quality_of('text/html') == 0.2
 
 
 def test_accept_negotiation_with_instances():
@@ -149,6 +153,14 @@ def test_accept_negotiation_with_instances():
     ('', 'At least one media type is expected.'),
     (' , ', 'At least one media type is expected.'),
     ('*/html', 'Media type is malformed.'),
+    ('text', 'Media type is malformed.'),
+    ('text/', 'Media type is malformed.'),
+    (';q=1', 'Media type is malformed.'),
+    ('/html', 'Media type is malformed.'),
+    ('a/b/c', 'Media type is malformed.'),
+    ('a b/c', 'Media type is malformed.'),
+    ('[t]ext/*', 'Media type is malformed.'),
+    ('text/html, a/b/c', 'Media type is malformed.'),
     ('a/b;q=2', 'Media type quality is malformed.'),
 ])
 def test_accept_malformed(value, message):
@@ -165,3 +177,57 @@ def test_mediatype_caster():
 def test_accept_caster():
     assert Accept.caster('a/b;q=0.5, C/D') == 'c/d,a/b;q=0.5'
     assert Accept.caster(Accept.from_string('a/b, c/d')) == 'a/b,c/d'
+
+
+@pytest.mark.parametrize('accept', ['text/html', 'text/*', '*/*'])
+@pytest.mark.parametrize('candidate', [
+    'text/html; charset=utf-8',
+    'text/html;charset=utf-8',
+    'Text/HTML',
+    ContentType('text/html', {'charset': 'utf-8'}),
+])
+def test_accept_candidate_with_parameters(accept, candidate):
+    accept = Accept.from_string(accept)
+    # The candidate is returned as it was given.
+    assert accept.negotiate([candidate, 'image/png']) is candidate
+    assert accept.quality_of(candidate) == 1
+
+
+def test_accept_excluded_candidate_with_parameters():
+    accept = Accept.from_string('text/html;q=0, */*;q=0.5')
+    assert accept.quality_of('text/html; charset=utf-8') == 0
+    assert accept.negotiate(['text/html; charset=utf-8']) is None
+
+
+@pytest.mark.parametrize('candidate, quality', [
+    ('text/html;level=1', 1),
+    ('text/html', 0.7),
+    ('text/plain', 0.3),
+    ('image/jpeg', 0.5),
+    ('text/html;level=2', 0.4),
+    ('text/html;level=3', 0.7),
+])
+def test_accept_parameters_precedence(candidate, quality):
+    # The example of RFC 9110 § 12.5.1.
+    accept = Accept.from_string(
+        'text/*;q=0.3, text/html;q=0.7, text/html;level=1, '
+        'text/html;level=2;q=0.4, */*;q=0.5'
+    )
+    assert accept.quality_of(candidate) == quality
+
+
+def test_accept_negotiation_with_parameters():
+    accept = Accept.from_string('text/plain;version=2, text/plain;q=0.5')
+    assert accept.negotiate(
+        ['text/plain', 'text/plain;version=1', 'text/plain; version=2']
+    ) == 'text/plain; version=2'
+
+    accept = Accept.from_string('text/plain;version=2')
+    assert accept.negotiate(['text/plain', 'text/plain;version=1']) is None
+
+
+@pytest.mark.parametrize('candidate', [
+    'application/json', 'application/json;charset=latin-1'])
+def test_accept_charset_is_not_required(candidate):
+    accept = Accept.from_string('application/json;charset=utf-8')
+    assert accept.negotiate([candidate]) == candidate

@@ -23,7 +23,7 @@ class DigestAuthParams(NamedTuple):
     userhash: str = "false"
 
     @classmethod
-    def from_string(cls, value: str):
+    def from_string(cls, value: str) -> 'DigestAuthParams':
         # RFC 7616 § 3.4 : the unknown parameters must be ignored.
         params = {}
         for name, quoted, token in auth_params_reg.findall(value):
@@ -38,7 +38,7 @@ class Authorization(NamedTuple):
     credentials: str | DigestAuthParams
 
     @classmethod
-    def from_string(cls, value: str):
+    def from_string(cls, value: str) -> 'Authorization':
         scheme, _, credentials = value.strip(' ').partition(' ')
         scheme = scheme.lower()
         if scheme == "digest":
