@@ -1,7 +1,7 @@
 import math
-import urllib.parse
 from collections.abc import Callable, Sequence, Set
 from typing import Any, Literal, TypeVar, overload
+from urllib.parse import unquote_plus
 from frozendict import frozendict
 from kettu.exceptions import ParsingException
 
@@ -110,16 +110,29 @@ class Query(frozendict[str, Sequence[str]]):
     ) -> "Query":
         if not value:
             return cls()
-        try:
-            fields = urllib.parse.parse_qs(
-                value,
-                keep_blank_values=keep_blank_values,
-                strict_parsing=strict_parsing,
-                encoding=encoding,
-                errors=errors,
-                max_num_fields=max_num_fields,
-                separator=separator,
-            )
-        except ValueError as exc:
-            raise ParsingException("Query string is malformed.") from exc
-        return cls((key, tuple(val)) for key, val in fields.items())
+        if max_num_fields is not None:
+            if value.count(separator) >= max_num_fields:
+                raise ParsingException("Query string has too many fields.")
+
+        # The same as `parse_qs`, which decodes every name and every value.
+        found: dict[str, list[str]] = {}
+        for field in value.split(separator):
+            if not field and not strict_parsing:
+                continue
+            name, has_equal, content = field.partition("=")
+            if strict_parsing and not has_equal:
+                raise ParsingException("Query string is malformed.")
+            if not content and not keep_blank_values:
+                continue
+            if "%" in field or "+" in field:
+                try:
+                    name = unquote_plus(name, encoding, errors)
+                    content = unquote_plus(content, encoding, errors)
+                except UnicodeError as exc:
+                    raise ParsingException(
+                        "Query string is malformed.") from exc
+            if name in found:
+                found[name].append(content)
+            else:
+                found[name] = [content]
+        return cls((name, tuple(values)) for name, values in found.items())

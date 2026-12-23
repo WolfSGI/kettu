@@ -2,6 +2,7 @@ import pytest
 from kettu.exceptions import ParsingException
 from webtest.app import TestRequest as Request
 from kettu.headers import Query
+from urllib.parse import parse_qs
 
 
 def test_query():
@@ -173,3 +174,31 @@ def test_query_flags():
 def test_query_too_many_fields():
     with pytest.raises(ParsingException):
         Query.from_string('a=1&b=2', max_num_fields=1)
+
+
+@pytest.mark.parametrize('options', [
+    {},
+    {'keep_blank_values': False},
+    {'strict_parsing': True},
+    {'encoding': 'latin-1'},
+    {'errors': 'strict'},
+    {'errors': 'ignore'},
+    {'max_num_fields': 2},
+    {'separator': ';'},
+])
+@pytest.mark.parametrize('value', [
+    'a', 'a=', '=b', '=', 'a=b=c', 'a=1&a=2&b=3', '&&a=1&', 'a;b=1;c',
+    'a+b=c+d', '%61=%C3%A9', '%E9=1', 'a=%', 'a=%zz', 'a=%26%3D', 'é=€'])
+def test_query_same_as_parse_qs(value, options):
+    options = {
+        'keep_blank_values': True, 'strict_parsing': False,
+        'errors': 'replace', **options}
+    try:
+        expected = {
+            name: tuple(values)
+            for name, values in parse_qs(value, **options).items()}
+    except ValueError:
+        with pytest.raises(ParsingException):
+            Query.from_string(value, **options)
+    else:
+        assert Query.from_string(value, **options) == expected
