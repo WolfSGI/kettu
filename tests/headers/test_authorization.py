@@ -72,3 +72,35 @@ def test_digest_authorization_header():
             userhash='true'
         )
     )
+
+
+def test_digest_unknown_parameters_are_ignored():
+    auth = Authorization.from_string(
+        'Digest realm="a", foo="b", auth-param=1, uri="/"')
+    assert auth.credentials == DigestAuthParams(realm='a', uri='/')
+
+
+def test_digest_parameters_are_case_insensitive():
+    auth = Authorization.from_string('DIGEST Realm="a", NC=00000001')
+    assert auth == ('digest', DigestAuthParams(realm='a', nc='00000001'))
+
+
+def test_digest_quoted_values():
+    # Neither the commas nor the equal signs are separators in quotes.
+    auth = Authorization.from_string(
+        'Digest uri="/?a=b, nonce=c", realm="", nonce="abc==",opaque=xyz==')
+    assert auth.credentials == DigestAuthParams(
+        uri='/?a=b, nonce=c', realm='', nonce='abc==', opaque='xyz=='
+    )
+
+    # Escaped quotes do not end the value, which is kept as it is.
+    auth = Authorization.from_string(
+        r'Digest username="a \"b\", realm=c", realm="d"')
+    assert auth.credentials == DigestAuthParams(
+        username=r'a \"b\", realm=c', realm='d'
+    )
+
+
+def test_malformed_digest():
+    for value in ('Digest', 'Digest foo', 'Digest ,,=', 'Digest realm="a'):
+        assert Authorization.from_string(value).scheme == 'digest'

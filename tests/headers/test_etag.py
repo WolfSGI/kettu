@@ -1,3 +1,4 @@
+import pytest
 from kettu.headers import ETag, ETags
 
 
@@ -40,3 +41,64 @@ def test_if_match():
         "ebeb4dbc1362d124452335a71286c21d",
         "sdfe7vvc5sf68aaerv85"
     }
+
+
+def test_etag_equality():
+    etag = ETag('a')
+    assert etag == 'a'
+    assert not etag != 'a'
+    assert etag != 'b'
+    assert etag == ETag('a')
+    assert not etag != ETag('a')
+    assert etag != ETag('a', weak=True)
+    assert etag != 3
+
+
+def test_etag_comparison():
+    strong, weak = ETag('a'), ETag('a', weak=True)
+    assert strong.compare(strong)
+    assert not strong.compare(weak)
+    assert not weak.compare(weak)
+
+    assert strong.compare(strong, weak=True)
+    assert strong.compare(weak, weak=True)
+    assert weak.compare(weak, weak=True)
+    assert not strong.compare(ETag('b'), weak=True)
+
+
+@pytest.mark.parametrize('value, header', [
+    ('abc', '"abc"'),
+    ('"abc"', '"abc"'),
+    ('W/"abc"', 'W/"abc"'),
+    (ETag('abc', weak=True), 'W/"abc"'),
+])
+def test_etag_caster(value, header):
+    assert ETag.caster(value) == header
+
+
+def test_etags_with_commas():
+    etags = ETags.from_string('"a,b", W/"c,d" ,"", e')
+    assert etags == {
+        ETag('a,b'), ETag('c,d', weak=True), ETag(''), ETag('e')
+    }
+    assert ETags.from_string(etags.as_header()) == etags
+
+    for value in ('', '  ', ',,'):
+        with pytest.raises(ValueError):
+            ETags.from_string(value)
+
+
+def test_etags_match():
+    etags = ETags.from_string('"a", W/"b"')
+    assert etags.match(ETag('a'))
+    assert not etags.match(ETag('b'))
+    assert etags.match(ETag('b'), weak=True)
+    assert not etags.match(ETag('c'), weak=True)
+    assert not ETags().match(ETag('a'))
+
+
+def test_etags_wildcard():
+    etags = ETags.from_string('*')
+    assert etags.match(ETag('a'))
+    assert etags.match(ETag('a', weak=True))
+    assert etags.as_header() == '*'

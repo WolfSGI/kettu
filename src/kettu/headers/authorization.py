@@ -2,8 +2,11 @@ import re
 from typing import NamedTuple, ClassVar
 
 
+# The value is either a quoted string or anything up to the next comma.
 auth_params_reg = re.compile(
-    r'([a-z]+)[ \t]*=[ \t]*(".*?"|[^,]*?)[ \t]*(?:\Z|, *)')
+    r'(?<![\w*-])([\w*-]+)[ \t]*=[ \t]*(?:"((?:[^"\\]|\\.)*)"|([^\s,"]*))',
+    re.ASCII
+)
 
 
 class DigestAuthParams(NamedTuple):
@@ -21,10 +24,12 @@ class DigestAuthParams(NamedTuple):
 
     @classmethod
     def from_string(cls, value: str):
-        params = {
-            k: v.strip().strip('"')
-            for k, v in auth_params_reg.findall(value)
-        }
+        # RFC 7616 § 3.4 : the unknown parameters must be ignored.
+        params = {}
+        for name, quoted, token in auth_params_reg.findall(value):
+            name = name.lower()
+            if name in cls._fields:
+                params[name] = quoted or token
         return cls(**params)
 
 

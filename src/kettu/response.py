@@ -1,6 +1,7 @@
+import re
 from typing import TypeVar
 from collections.abc import (
-    Mapping, Iterable, Iterator, Callable, MutableMapping, Sequence)
+    Mapping, Iterable, Iterator, Callable, MutableMapping)
 from kettu.headers import Cookies, ContentType, ETag, Links
 from kettu.headers.utils import serialize_http_datetime
 
@@ -10,7 +11,27 @@ HeadersT = Mapping[str, str] | Iterable[tuple[str, str]]
 F = TypeVar("F", bound=Callable)
 
 
-UNSET = object()
+class Unset:
+    """Missing value, evaluated as False."""
+
+    def __bool__(self):
+        return False
+
+    def __repr__(self):
+        return "UNSET"
+
+
+UNSET = Unset()
+
+
+_forbidden = re.compile(r"[\r\n\0]")
+
+
+def check_header(name: str, value: str) -> tuple[str, str]:
+    """A newline in a name or a value would allow a header injection."""
+    if _forbidden.search(name) or _forbidden.search(value):
+        raise ValueError(f"Forbidden character in header {name!r}.")
+    return name, value
 
 
 def header_property(
@@ -30,7 +51,7 @@ def header_property(
 
     def setter(self, value):
         if value is None:
-            del self[name]
+            self.pop(name, None)
             return
         if caster is not None:
             value = caster(value)
@@ -75,8 +96,7 @@ class ResponseHeaders(MutableMapping[str, str]):
 
     def __new__(
             cls,
-            data: (MutableMapping[str, str] |
-                   Sequence[tuple[str, str]] | None) = None
+            data: HeadersT | None = None
     ):
         if data is not None and isinstance(data, cls):
             return data
@@ -84,13 +104,19 @@ class ResponseHeaders(MutableMapping[str, str]):
         inst._cookies = None
         inst._links = None
         inst._headers = {}
-        if data:
-            if isinstance(data, dict):
-                for key, value in data.items():
-                    inst[key] = value
-            elif isinstance(data, (list, tuple)):
-                for key, value in data:
-                    inst.add(key, value)
+        if data is None:
+            return inst
+        if isinstance(data, ResponseHeaders):
+            # Not an instance of cls: this is a copy.
+            inst._headers.update(data._headers)
+            inst.cookies.update(data.cookies)
+            inst.links.extend(data.links)
+        elif isinstance(data, Mapping):
+            for key, value in data.items():
+                inst[key] = value
+        else:
+            for key, value in data:
+                inst.add(key, value)
         return inst
 
     @property
@@ -109,7 +135,13 @@ class ResponseHeaders(MutableMapping[str, str]):
         return f"<{self.__class__.__name__}: [{len(self)}]>"
 
     def __getitem__(self, name: str):
-        return self._headers[name.title()]
+        name = name.title()
+        if name == "Set-Cookie":
+            # There is one header per cookie.
+            raise KeyError("Set-Cookie: use the 'cookies' attribute.")
+        if name == "Link" and self._links:
+            return self._links.as_header()
+        return self._headers[name]
 
     def __len__(self):
         length = len(self._headers)
@@ -136,8 +168,11 @@ class ResponseHeaders(MutableMapping[str, str]):
 
     def __setitem__(self, name: str, value: str):
         name = name.title()
-        if name in ('Set-Cookie', 'Link'):
-            raise KeyError()
+        if name == 'Set-Cookie':
+            raise KeyError("Set-Cookie: use the 'cookies' attribute.")
+        if name == 'Link':
+            raise KeyError("Link: use the 'links' attribute.")
+        check_header(name, value)
         self._headers[name] = value
 
     def __delitem__(self, name: str):
@@ -148,6 +183,11 @@ class ResponseHeaders(MutableMapping[str, str]):
             self._links = None
         else:
             del self._headers[name]
+
+    def clear(self):
+        self._headers.clear()
+        self._cookies = None
+        self._links = None
 
     def add(self, name: str, value: str, merge: bool = True):
         if name in self and merge:
@@ -167,9 +207,13 @@ class ResponseHeaders(MutableMapping[str, str]):
         if self._cookies:
             # Set-Cookie can't be folded: one pair per cookie.
             for value in self._cookies.as_headers():
-                yield "Set-Cookie", value
+                yield check_header("Set-Cookie", value)
         if self._links:
-            yield "Link", self._links.as_header()
+            yield check_header("Link", self._links.as_header())
+
+    def values(self):
+        for _, value in self.items():
+            yield value
 
     def __eq__(self, other):
         # items() can yield several Set-Cookie pairs: the inherited

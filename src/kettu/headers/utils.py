@@ -30,6 +30,18 @@ def dequote(value: str) -> str:
     return value
 
 
+def unescape(value: str) -> str:
+    """Remove the escaping from the content of a quoted string.
+    """
+    return _escaped.sub(r"\1", value)
+
+
+def quote_string(value: str) -> str:
+    """Serialize a value as a quoted string.
+    """
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 def quote_parameter(value: str) -> str:
     """Serialize a header parameter value, with quotes only if needed.
 
@@ -37,10 +49,8 @@ def quote_parameter(value: str) -> str:
     """
     if _is_token(value):
         return value
-    value = value.replace("\\", "\\\\").replace('"', '\\"')
     # A raw newline would allow a header injection.
-    value = _newline.sub("%0D%0A", value)
-    return f'"{value}"'
+    return quote_string(_newline.sub("%0D%0A", value))
 
 
 def encode_uri(value: str):
@@ -65,7 +75,7 @@ def parse_header(value: str) -> tuple[str, dict[str, str]]:
     else:
         options = {
             m.group(1).lower(): (
-                m.group(2) or _escaped.sub(r"\1", m.group(3))
+                m.group(2) or unescape(m.group(3))
             )
             .replace("%22", '"')
             .replace("%0D%0A", "\n")

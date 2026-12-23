@@ -1,5 +1,55 @@
-from urllib.parse import quote
-from collections.abc import Sequence
+import re
+from urllib.parse import quote, unquote_to_bytes
+from collections.abc import Iterator, Sequence
+from kettu.exceptions import ParsingException
+from kettu.headers.utils import quote_parameter, quote_string, unescape
+
+
+# The reserved characters are kept, so are the existing percent-encodings.
+_safe_uri_chars = "%:/?#[]@!$&'()*+,;="
+
+_link = re.compile(
+    r'\s*<([^<>]*)>\s*((?:;(?:[^",;]|"(?:[^"\\]|\\.)*")*)*)')
+_link_param = re.compile(
+    r';\s*([^\s=;,"]+)\s*(?:=\s*(?:"((?:[^"\\]|\\.)*)"|([^\s;,"]*)))?')
+
+
+def split_links(value: str) -> Iterator[tuple[str, str]]:
+    """Split a header into targets and raw parameters.
+
+    The commas can be part of a target or of a quoted string.
+    """
+    position = 0
+    while position < len(value):
+        if value[position] in ', \t':
+            position += 1
+            continue
+        matched = _link.match(value, position)
+        if matched is None:
+            raise ParsingException("Link is malformed.")
+        position = matched.end()
+        if position < len(value) and value[position] != ',':
+            raise ParsingException("Link is malformed.")
+        yield matched.groups()
+
+
+def parse_link_params(value: str) -> Iterator[tuple[str, str | None]]:
+    """Parameters without a value, like 'crossorigin', give None."""
+    for matched in _link_param.finditer(value):
+        name, quoted, token = matched.groups()
+        yield name.lower(), token if quoted is None else unescape(quoted)
+
+
+def parse_extended_value(value: str) -> tuple[str, str]:
+    """Parse the charset'language'value form of RFC 8187.
+
+    The result is a tuple of the language and the decoded value.
+    """
+    try:
+        charset, language, encoded = value.split("'", 2)
+        return language, unquote_to_bytes(encoded).decode(charset)
+    except (ValueError, LookupError) as exc:
+        raise ParsingException("Extended value is malformed.") from exc
 
 
 class Link:
@@ -26,8 +76,10 @@ class Link:
             hreflang: str | Sequence[str] | None = None,
             type_hint: str | None = None,
             crossorigin: str | None = None,
-            **extensions: str
+            **extensions: str | None
     ):
+        if hreflang is not None and not isinstance(hreflang, str):
+            hreflang = tuple(hreflang)
         self.target = target
         self.rel = rel
         self.title = title
@@ -47,67 +99,90 @@ class Link:
         )
 
     def __hash__(self):
-        # hreflang and extensions are left out: they can be unhashable.
+        # The extensions are left out: a dict is not hashable.
         return hash((
             self.target,
             self.rel,
             self.title,
             self.title_star,
             self.anchor,
+            self.hreflang,
             self.type_hint,
             self.crossorigin,
         ))
 
     @classmethod
-    def from_string(cls, value):
-        replace_chars = " '\""
-        # This will raise a ValueError if there no 'rel'
-        url, params = value.split(";", 1)
-        args = {}
-        for param in params.split(";"):
-            key, value = param.split("=")
-            if key == 'title*':
-                key = "title_star"
-            args[key.strip(replace_chars)] = value.strip(replace_chars)
+    def from_params(cls, target: str, params: str) -> 'Link':
+        values = {}
+        hreflang = []
+        for name, value in parse_link_params(params):
+            if name == 'hreflang':
+                hreflang.append(value or '')
+            else:
+                # RFC 8288 § 3 : only the first occurrence counts.
+                values.setdefault(name, value)
 
-        return cls(
-            url.strip("<> '\""),
-            args.pop('rel'),
-            **args
+        rel = values.pop('rel', None)
+        if rel is None:
+            raise ParsingException("Link has no 'rel' parameter.")
+
+        title_star = values.pop('title*', None)
+        if title_star is not None:
+            title_star = parse_extended_value(title_star)
+
+        crossorigin = None
+        if 'crossorigin' in values:
+            crossorigin = values.pop('crossorigin') or 'anonymous'
+
+        link = cls(
+            target,
+            rel,
+            title=values.pop('title', None),
+            title_star=title_star,
+            anchor=values.pop('anchor', None),
+            hreflang=hreflang[0] if len(hreflang) == 1 else hreflang or None,
+            type_hint=values.pop('type', None),
+            crossorigin=crossorigin,
         )
+        # Not given as keywords: an extension could be named 'target'.
+        link.extensions = values or None
+        return link
 
-    def as_header(self):
-        header = '<' + quote(self.target, safe=':/') + '>'
+    @classmethod
+    def from_string(cls, value: str) -> 'Link':
+        links = list(split_links(value))
+        if len(links) != 1:
+            raise ParsingException("Exactly one link is expected.")
+        return cls.from_params(*links[0])
+
+    def as_header(self) -> str:
+        header = '<' + quote(self.target, safe=_safe_uri_chars) + '>'
         if '//' in self.rel:
-            header += '; rel="' + quote(self.rel, safe=' :/') + '"'
+            rel = quote(self.rel, safe=_safe_uri_chars + ' ')
         else:
-            header += '; rel=' + self.rel
+            rel = self.rel
+        header += '; rel=' + quote_parameter(rel)
 
         if self.title is not None:
-            header += '; title="' + self.title + '"'
+            header += '; title=' + quote_string(self.title)
 
         if self.title_star is not None:
-            header += (
-                "; title*=UTF-8'"
-                + self.title_star[0]
-                + "'"
-                + quote(self.title_star[1])
-            )
+            language, title = self.title_star
+            header += f"; title*=UTF-8'{language}'{quote(title, safe='')}"
 
         if self.type_hint is not None:
-            header += '; type="' + self.type_hint + '"'
+            header += '; type=' + quote_string(self.type_hint)
 
         if self.hreflang is not None:
             if isinstance(self.hreflang, str):
                 header += '; hreflang=' + self.hreflang
             else:
-                header += '; '
-                header += '; '.join(
-                    ('hreflang=' + lang for lang in self.hreflang)
-                )
+                for language in self.hreflang:
+                    header += '; hreflang=' + language
 
         if self.anchor is not None:
-            header += '; anchor="' + quote(self.anchor, safe="#") + '"'
+            header += '; anchor=' + quote_string(
+                quote(self.anchor, safe=_safe_uri_chars))
 
         if self.crossorigin is not None:
             crossorigin = self.crossorigin.lower()
@@ -116,11 +191,14 @@ class Link:
             elif crossorigin == 'use-credentials':
                 header += '; crossorigin="use-credentials"'
             else:
-                raise ValueError()
+                raise ValueError(
+                    f"Unknown crossorigin: {self.crossorigin!r}.")
 
         if self.extensions is not None:
-            header += '; '
-            header += '; '.join((f"{k}={v}" for k, v in self.extensions))
+            for name, value in self.extensions.items():
+                header += '; ' + name
+                if value is not None:
+                    header += '=' + quote_parameter(value)
 
         return header
 
@@ -131,11 +209,11 @@ class Links(list[Link]):
         return ', '.join((link.as_header() for link in self))
 
     @classmethod
-    def from_string(cls, value):
-        return cls((
-            Link.from_string(linkstr)
-            for linkstr in value.split(',')
-        ))
+    def from_string(cls, value: str) -> 'Links':
+        return cls(
+            Link.from_params(target, params)
+            for target, params in split_links(value)
+        )
 
     def add(self, *args, **kwargs):
         link = Link(*args, **kwargs)

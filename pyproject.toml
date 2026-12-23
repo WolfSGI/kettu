@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kettu"
-version = "0.3"
+version = "0.4"
 authors = [
     {name = "Souheil Chelfouh", email = "trollfot@gmail.com"},
 ]
@@ -15,7 +15,6 @@ dependencies = [
   "frozendict",
   "langcodes",
   "multifruits >= 0.1.5",
-  "orjson",
 ]
 
 [project.optional-dependencies]
@@ -27,5 +26,5 @@ test = [
 
 [tool.setuptools.packages.find]
 where = ["src"]
-include = ["kettu"]
+include = ["kettu*"]
 namespaces = false

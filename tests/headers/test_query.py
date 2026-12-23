@@ -94,3 +94,16 @@ def test_int_should_cast_to_int():
     query = Query.from_string(request.environ['QUERY_STRING'])
     with pytest.raises(ValueError):
         query.as_int('key')
+
+
+def test_lenient_parsing():
+    assert Query.from_string('flag') == {'flag': ('',)}
+    assert Query.from_string('a=1&debug') == {'a': ('1',), 'debug': ('',)}
+    assert Query.from_string('a=1&') == {'a': ('1',)}
+    assert Query.from_string('&&') == {}
+
+
+def test_strict_parsing():
+    assert Query.from_string('a=1', strict_parsing=True) == {'a': ('1',)}
+    with pytest.raises(ValueError):
+        Query.from_string('flag', strict_parsing=True)

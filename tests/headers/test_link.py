@@ -1,3 +1,5 @@
+import pytest
+from kettu.exceptions import ParsingException
 from kettu.headers.link import Link, Links
 
 
@@ -46,3 +48,93 @@ def test_link_equality():
     assert Link("/a", "next") != Link("/a", "next", foo="bar")
     assert Link("/a", "next") != "/a"
     assert Links([Link("/a", "next")]) != Links([Link("/b", "next")])
+
+
+@pytest.mark.parametrize('link, header', [
+    (Link('/a?p=1&q=2#f', 'next'), '</a?p=1&q=2#f>; rel=next'),
+    (Link('/a%20b,c;d', 'next'), '</a%20b,c;d>; rel=next'),
+    (Link('/a', 'next last'), '</a>; rel="next last"'),
+    (Link('/a', 'next', title='a, b; c=d'),
+     '</a>; rel=next; title="a, b; c=d"'),
+    (Link('/a', 'next', title='say "hi" \\o/'),
+     r'</a>; rel=next; title="say \"hi\" \\o/"'),
+    (Link('/a', 'next', title=''), '</a>; rel=next; title=""'),
+    (Link('/a', 'next', title_star=('fr', 'été, "déjà"')),
+     "</a>; rel=next; title*=UTF-8'fr'"
+     "%C3%A9t%C3%A9%2C%20%22d%C3%A9j%C3%A0%22"),
+    (Link('/a.css', 'preload', type_hint='text/css'),
+     '</a.css>; rel=preload; type="text/css"'),
+    (Link('/a', 'alternate', hreflang='fr'),
+     '</a>; rel=alternate; hreflang=fr'),
+    (Link('/a', 'alternate', hreflang=['fr', 'en']),
+     '</a>; rel=alternate; hreflang=fr; hreflang=en'),
+    (Link('/a', 'next', anchor='/b?c=d#e'),
+     '</a>; rel=next; anchor="/b?c=d#e"'),
+    (Link('/a', 'preload', crossorigin='anonymous'),
+     '</a>; rel=preload; crossorigin'),
+    (Link('/a', 'preload', crossorigin='use-credentials'),
+     '</a>; rel=preload; crossorigin="use-credentials"'),
+    (Link('/a', 'preload', foo='bar', note='a b', nopush=None),
+     '</a>; rel=preload; foo=bar; note="a b"; nopush'),
+])
+def test_roundtrip(link, header):
+    assert link.as_header() == header
+    assert Link.from_string(header) == link
+
+
+def test_encoded_target():
+    assert Link('/é t"é>', 'next').as_header() == (
+        '</%C3%A9%20t%22%C3%A9%3E>; rel=next')
+
+
+def test_links_roundtrip():
+    links = Links([
+        Link('/a,b', 'next', title='c, <d>; rel=e'),
+        Link('/f', 'preload', type_hint='text/css', nopush=None),
+    ])
+    assert Links.from_string(links.as_header()) == links
+    assert Links.from_string('') == []
+    assert Links.from_string(' , </a>;rel=b,, ') == [Link('/a', 'b')]
+
+
+def test_parameters_parsing():
+    link = Link.from_string(
+        '</a>;REL = "next";rel=last; type=text/css; crossorigin=""')
+    assert link == Link(
+        '/a', 'next', type_hint='text/css', crossorigin='anonymous')
+
+    # The names of our own attributes are ordinary extensions.
+    link = Link.from_string('</a>; rel=b; target=c; self=d; type_hint=e')
+    assert link.target == '/a'
+    assert link.type_hint is None
+    assert link.extensions == {'target': 'c', 'self': 'd', 'type_hint': 'e'}
+
+
+@pytest.mark.parametrize('header', [
+    '/a; rel=b',
+    '</a>',
+    '</a>; title=b',
+    '</a>; rel',
+    '</a; rel=b',
+    '</a> rel=b',
+    '</a>; rel="b',
+    "</a>; rel=b; title*=foo",
+    "</a>; rel=b; title*=nope'fr'foo",
+    "</a>; rel=b; title*=UTF-8'fr'%FF",
+])
+def test_malformed_link(header):
+    with pytest.raises(ParsingException):
+        Link.from_string(header)
+    with pytest.raises(ParsingException):
+        Links.from_string(header)
+
+
+def test_single_link():
+    for header in ('', '</a>; rel=b, </c>; rel=d'):
+        with pytest.raises(ParsingException):
+            Link.from_string(header)
+
+
+def test_unknown_crossorigin():
+    with pytest.raises(ValueError):
+        Link('/a', 'b', crossorigin='foo').as_header()

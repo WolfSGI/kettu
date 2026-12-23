@@ -61,3 +61,9 @@ class CORSPolicy:
         if self.expose_headers is not None:
             values = ", ".join(self.expose_headers)
             yield "Access-Control-Expose-Headers", values
+
+        if self.max_age is not None:
+            yield "Access-Control-Max-Age", str(self.max_age)
+
+        if self.credentials:
+            yield "Access-Control-Allow-Credentials", "true"

@@ -1,6 +1,7 @@
 import pytest
 import hamcrest
 from datetime import datetime
+from types import MappingProxyType
 from kettu.response import ResponseHeaders, UNSET
 from kettu.headers import ETag
 
@@ -240,3 +241,102 @@ def test_headers_coalescence_with_cookies_no_direct_assignation():
 
     with pytest.raises(KeyError):
         headers.add('Set-Cookie', 'other=foobar')
+
+
+def test_unset_is_false():
+    headers = ResponseHeaders()
+    assert not headers.location
+    assert repr(headers.location) == 'UNSET'
+
+
+def test_property_set_to_none():
+    headers = ResponseHeaders()
+    headers.etag = None
+    assert headers.etag is UNSET
+
+    headers.etag = 'abc'
+    headers.etag = None
+    assert headers.etag is UNSET
+
+
+def test_weak_etag_as_string():
+    headers = ResponseHeaders()
+    headers.etag = 'W/"abc"'
+    assert headers.etag == 'W/"abc"'
+
+
+def test_cookies_and_links_in_mapping():
+    headers = ResponseHeaders({'X-Header': 'test'})
+    headers.cookies.set('a', 'b')
+    headers.cookies.set('c', 'd')
+    headers.links.add('/next', 'next')
+
+    assert list(headers.values()) == [
+        'test', 'a=b; Path=/', 'c=d; Path=/', '</next>; rel=next'
+    ]
+    assert headers['link'] == '</next>; rel=next'
+
+    # There can be several cookies: no single value to return.
+    with pytest.raises(KeyError, match='cookies'):
+        headers['Set-Cookie']
+    with pytest.raises(KeyError, match='cookies'):
+        headers['Set-Cookie'] = 'a=b'
+    with pytest.raises(KeyError, match='links'):
+        headers['Link'] = '</next>; rel=next'
+
+    headers.clear()
+    assert not headers
+    assert list(headers.items()) == []
+    with pytest.raises(KeyError):
+        headers['Link']
+
+
+@pytest.mark.parametrize('value', ['a\r\nX: y', 'a\nX: y', 'a\rb', 'a\0b'])
+def test_no_header_injection(value):
+    headers = ResponseHeaders()
+    with pytest.raises(ValueError):
+        headers['X-Header'] = value
+    with pytest.raises(ValueError):
+        headers[value] = 'test'
+    with pytest.raises(ValueError):
+        headers.add('X-Header', value)
+    with pytest.raises(ValueError):
+        headers.location = value
+    with pytest.raises(ValueError):
+        ResponseHeaders({'X-Header': value})
+    assert not headers
+
+    headers.cookies.set('a', 'b', path=value)
+    with pytest.raises(ValueError):
+        list(headers.items())
+
+    headers = ResponseHeaders()
+    headers.links.add('/', 'next', title=value)
+    with pytest.raises(ValueError):
+        list(headers.items())
+
+
+def test_headers_from_iterables():
+    pairs = [('X-Header', 'a'), ('X-Header', 'b'), ('X-Other', 'c')]
+    expected = {'X-Header': 'a, b', 'X-Other': 'c'}
+    assert ResponseHeaders(pairs) == expected
+    assert ResponseHeaders(tuple(pairs)) == expected
+    assert ResponseHeaders(pair for pair in pairs) == expected
+    assert ResponseHeaders(MappingProxyType(expected)) == expected
+
+
+def test_headers_subclass():
+
+    class MyHeaders(ResponseHeaders):
+        pass
+
+    headers = ResponseHeaders({'X-Header': 'test'})
+    headers.cookies.set('a', 'b')
+    headers.links.add('/next', 'next')
+
+    copy = MyHeaders(headers)
+    assert isinstance(copy, MyHeaders)
+    assert copy == headers
+
+    copy.clear()
+    assert len(headers) == 3

@@ -38,7 +38,7 @@ class Query(frozendict[str, Sequence[str]]):
         cls,
         value: str,
         keep_blank_values: bool = True,
-        strict_parsing: bool = True,
+        strict_parsing: bool = False,
         encoding: str = "utf-8",
         errors: Literal["strict", "replace", "ignore"] = "replace",
         max_num_fields: int = None,
