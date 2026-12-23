@@ -2,7 +2,7 @@ import math
 from collections.abc import Callable, Sequence, Set
 from typing import Any, Literal, TypeVar, overload
 from urllib.parse import unquote_plus
-from frozendict import frozendict
+from constantdict import constantdict
 from kettu.exceptions import ParsingException
 
 
@@ -11,12 +11,12 @@ D = TypeVar("D")
 MISSING: Any = object()
 
 
-class Query(frozendict[str, Sequence[str]]):
+class Query(constantdict[str, Sequence[str]]):
     TRUE_STRINGS: Set[str] = frozenset(("t", "true", "yes", "1", "on"))
     FALSE_STRINGS: Set[str] = frozenset(("f", "false", "no", "0", "off"))
     NONE_STRINGS: Set[str] = frozenset(("n", "none", "null"))
 
-    @overload
+    @overload  # type: ignore[override]
     def get(self, name: str) -> str | None: ...
 
     @overload
@@ -135,4 +135,4 @@ class Query(frozendict[str, Sequence[str]]):
                 found[name].append(content)
             else:
                 found[name] = [content]
-        return cls((name, tuple(values)) for name, values in found.items())
+        return cls({name: tuple(values) for name, values in found.items()})

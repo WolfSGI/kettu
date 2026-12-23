@@ -1,6 +1,6 @@
 from collections.abc import Mapping, Sequence
 from typing import Any, TypeVar
-from frozendict import frozendict
+from constantdict import constantdict
 from kettu.exceptions import ParsingException
 from kettu.headers.constants import WEIGHT, Specificity
 from kettu.headers.utils import (
@@ -8,9 +8,8 @@ from kettu.headers.utils import (
     split_header)
 
 
-# It can be shared, as it can not be modified. Creating one is slow where
-# `frozendict` has no compiled version, like on python 3.13.
-NO_OPTIONS: Mapping[str, str] = frozendict()
+# It can be shared, as it can not be modified.
+NO_OPTIONS: Mapping[str, str] = constantdict()
 
 
 class ContentType:
@@ -36,7 +35,7 @@ class ContentType:
             raise ParsingException("Content type is malformed.")
         return cls(
             mimetype=mimetype,
-            options=frozendict(params) if params else NO_OPTIONS
+            options=constantdict(params) if params else NO_OPTIONS
         )
 
     def as_header(self) -> str:
@@ -135,7 +134,7 @@ class MediaType(ContentType):
         return cls(
             maintype=maintype,
             subtype=subtype,
-            options=frozendict(params) if params else NO_OPTIONS,
+            options=constantdict(params) if params else NO_OPTIONS,
             quality=quality
         )
 

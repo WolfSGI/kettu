@@ -123,6 +123,9 @@
 - `BodyT` moved from `kettu.response` to `kettu.types`. The type variable `F`
   is removed.
 - `orjson` is not a dependency anymore.
+- `constantdict` replaces `frozendict`, which has no compiled version for python
+  3.11 and later. `Query` and the options of a `ContentType` are still a
+  `dict` that can not be modified.
 
 ### Added
 
