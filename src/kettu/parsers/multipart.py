@@ -1,15 +1,21 @@
 import typing as t
 from io import BytesIO
 from multifruits import Parser, extract_filename, parse_content_disposition
+from kettu.exceptions import ParsingException
 from kettu.headers.content_type import ContentType
 
 
 class Multipart:
-    """Responsible for the parsing of multipart encoded body."""
+    """Responsible for the parsing of multipart encoded body.
+
+    `close` must be called once all the data has been fed: this is the only
+    way to detect a truncated body.
+    """
 
     __slots__ = (
         "form",
         "_parser",
+        "_complete",
         "_current",
         "_current_headers",
         "_current_params",
@@ -17,11 +23,25 @@ class Multipart:
     )
 
     def __init__(self, content_type: str):
-        self._parser = Parser(self, content_type.encode())
+        try:
+            self._parser = Parser(self, content_type.encode())
+        except ValueError as exc:
+            raise ParsingException("Boundary is missing.") from exc
+        self._complete = False
         self.form: list[tuple[str, t.Any]] = []
 
     def feed_data(self, data: bytes):
-        self._parser.feed_data(data)
+        try:
+            self._parser.feed_data(data)
+        except ParsingException:
+            raise
+        except ValueError as exc:
+            raise ParsingException("Multipart body is malformed.") from exc
+
+    def close(self):
+        """Check that the final boundary was reached."""
+        if not self._complete:
+            raise ParsingException("Multipart body is truncated.")
 
     def on_part_begin(self):
         self._current_headers = {}
@@ -35,7 +55,7 @@ class Multipart:
             self._current_headers.get(b"content-disposition", b"")
         )
         if not disposition_type:
-            raise ValueError("Content-Disposition is missing.")
+            raise ParsingException("Content-Disposition is missing.")
 
         self._current_params = params
         # RFC 7578 § 4.4 : text/plain is the default.
@@ -87,7 +107,10 @@ class Multipart:
             try:
                 value = self._current.decode(self._current_charset)
             except LookupError:
-                raise ValueError(
+                raise ParsingException(
                     f"Unknown charset: {self._current_charset!r}.")
             self.form.append((name, value))
         self._current = None
+
+    def on_body_complete(self):
+        self._complete = True

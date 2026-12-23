@@ -1,5 +1,6 @@
 from typing import Any, Union, Sequence
 from langcodes import Language as LangCode
+from kettu.exceptions import ParsingException
 from kettu.headers.constants import WEIGHT_PARAM, Specificity
 
 
@@ -32,13 +33,16 @@ class Language:
     def from_string(cls, value: str) -> 'Language':
         locale, _, rest = value.partition(';')
         rest = rest.strip()
+        quality = 1.0
         if rest:
             matched = WEIGHT_PARAM.match(rest)
             if not matched:
-                raise ValueError()
+                raise ParsingException("Language quality is malformed.")
             quality = float(matched.group(1))
+        try:
             return cls(locale.strip(), quality)
-        return cls(locale.strip())
+        except ValueError as exc:
+            raise ParsingException("Language tag is malformed.") from exc
 
     def __str__(self):
         if not self.language:
@@ -136,7 +140,7 @@ class Languages(tuple[Language, ...]):
             for value in header.split(',') if value.strip()
         ]
         if not langs:
-            raise ValueError()
+            raise ParsingException("At least one language is expected.")
         return cls(langs)
 
     @classmethod

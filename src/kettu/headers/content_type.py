@@ -1,6 +1,7 @@
 from fnmatch import fnmatch
 from typing import Mapping, Any, Sequence
 from frozendict import frozendict
+from kettu.exceptions import ParsingException
 from kettu.headers.constants import WEIGHT, Specificity
 from kettu.types import MIMEType
 from kettu.headers.utils import parse_header, quote_parameter
@@ -96,7 +97,7 @@ class MediaType(ContentType):
             if not subtype:
                 subtype = "*"
             elif maintype == '*' and subtype != '*':
-                raise ValueError()
+                raise ParsingException("Media type is malformed.")
         else:
             maintype = mimetype
             subtype = "*"
@@ -105,7 +106,7 @@ class MediaType(ContentType):
         if 'q' in params:
             q = params['q']
             if not WEIGHT.match(q):
-                raise ValueError()
+                raise ParsingException("Media type quality is malformed.")
             quality = float(q)
         else:
             quality = 1.0
@@ -154,7 +155,7 @@ class Accept(tuple[MediaType, ...]):
             for value in header.split(',') if value.strip()
         ]
         if not medias:
-            raise ValueError()
+            raise ParsingException("At least one media type is expected.")
         return cls(medias)
 
     @classmethod

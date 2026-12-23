@@ -1,6 +1,7 @@
 import urllib.parse
 from typing import Sequence, Literal
 from frozendict import frozendict
+from kettu.exceptions import ParsingException
 
 
 class Query(frozendict[str, Sequence[str]]):
@@ -46,9 +47,8 @@ class Query(frozendict[str, Sequence[str]]):
     ) -> "Query":
         if not value:
             return cls()
-        return cls(
-            (key, tuple(val))
-            for key, val in urllib.parse.parse_qs(
+        try:
+            fields = urllib.parse.parse_qs(
                 value,
                 keep_blank_values=keep_blank_values,
                 strict_parsing=strict_parsing,
@@ -56,5 +56,7 @@ class Query(frozendict[str, Sequence[str]]):
                 errors=errors,
                 max_num_fields=max_num_fields,
                 separator=separator,
-            ).items()
-        )
+            )
+        except ValueError as exc:
+            raise ParsingException("Query string is malformed.") from exc
+        return cls((key, tuple(val)) for key, val in fields.items())

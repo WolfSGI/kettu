@@ -4,6 +4,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 from pathlib import PurePosixPath
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+from kettu.exceptions import ParsingException
 
 
 # Borrowed from Sanic
@@ -85,7 +86,11 @@ def parse_header(value: str) -> tuple[str, dict[str, str]]:
     return value.strip().lower(), options
 
 
-parse_http_datetime = parsedate_to_datetime
+def parse_http_datetime(value: str) -> datetime:
+    try:
+        return parsedate_to_datetime(value)
+    except (ValueError, OverflowError) as exc:
+        raise ParsingException("Date is malformed.") from exc
 
 
 def serialize_http_datetime(dt: datetime) -> str:
@@ -99,6 +104,15 @@ def serialize_http_datetime(dt: datetime) -> str:
     return dt.strftime('%a, %d %b %Y %H:%M:%S GMT')
 
 
+def parse_port(value: str) -> int | None:
+    # RFC 3986 § 3.2.3 : the port can be empty.
+    if not value:
+        return None
+    if not (value.isascii() and value.isdigit() and len(value) <= 5):
+        raise ParsingException("Port is malformed.")
+    return int(value)
+
+
 def parse_host(value: str) -> tuple[str | None, int | None]:
     # RFC 3986 § 3.2.2
     # IP-literal containing an IPv6 (or later) address
@@ -107,14 +121,12 @@ def parse_host(value: str) -> tuple[str | None, int | None]:
         pos = value.rfind(']:')
         # Does it contain a port ?
         if pos != -1:
-            return value[:pos + 1], int(value[pos + 2:])
+            return value[:pos + 1], parse_port(value[pos + 2:])
         return value, None
 
     # Basic domain or IPv4, with or without port
     name, _, port = value.partition(':')
-    if not port:
-        return value, None
-    return name, int(port)
+    return name, parse_port(port)
 
 
 def parse_wsgi_path(path: str) -> str:
@@ -125,5 +137,9 @@ def parse_wsgi_path(path: str) -> str:
     # Note that it's valid for WSGI server to omit the value if it's
     # empty.
     if path:
-        return str(PurePosixPath(path.encode("latin-1").decode("utf-8")))
+        try:
+            decoded = path.encode("latin-1").decode("utf-8")
+        except UnicodeError as exc:
+            raise ParsingException("Path is not valid UTF-8.") from exc
+        return str(PurePosixPath(decoded))
     return "/"

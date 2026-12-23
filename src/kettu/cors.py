@@ -15,6 +15,11 @@ class CORSPolicy:
     credentials: bool | None = None
     max_age: int | None = None
 
+    def __post_init__(self):
+        if self.credentials and self.origin == "*":
+            # The browsers reject this combination.
+            raise ValueError("Credentials require an explicit origin.")
+
     def headers(self) -> Iterator[Header]:
         yield "Access-Control-Allow-Origin", self.origin
         if self.methods is not None:

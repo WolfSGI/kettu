@@ -1,5 +1,6 @@
 import re
 from typing import NamedTuple
+from kettu.exceptions import ParsingException
 
 
 # A quoted etag can contain commas.
@@ -79,7 +80,7 @@ class ETags(frozenset[ETag]):
     def from_string(cls, header: str) -> 'ETags':
         etags = [ETag.from_string(value) for value in _etag.findall(header)]
         if not etags:
-            raise ValueError()
+            raise ParsingException("At least one etag is expected.")
         return cls(etags)
 
     @classmethod
