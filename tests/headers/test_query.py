@@ -1,4 +1,5 @@
 import pytest
+from kettu.exceptions import ParsingException
 from webtest.app import TestRequest as Request
 from kettu.headers import Query
 
@@ -69,7 +70,7 @@ def test_bool_should_cast_to_boolean():
     query = Query.from_string(request.environ['QUERY_STRING'])
     with pytest.raises(ValueError) as exc:
         query.as_bool('key')
-    assert str(exc.value) == "Can't cast 'z' to boolean."
+    assert str(exc.value) == "Query parameter 'key' is not a boolean."
 
 
 def test_int_should_cast_to_int():
@@ -107,3 +108,47 @@ def test_strict_parsing():
     assert Query.from_string('a=1', strict_parsing=True) == {'a': ('1',)}
     with pytest.raises(ValueError):
         Query.from_string('flag', strict_parsing=True)
+
+
+@pytest.mark.parametrize('method, value, expected', [
+    ('as_int', '12', 12),
+    ('as_float', '1.5', 1.5),
+    ('as_bool', 'On', True),
+    ('as_bool', 'no', False),
+    ('as_bool', 'null', None),
+])
+def test_cast(method, value, expected):
+    query = Query.from_string(f'a={value}&a=other')
+    assert getattr(query, method)('a') == expected
+    assert getattr(query, method)('a', default='unused') == expected
+
+
+@pytest.mark.parametrize('method, message', [
+    ('as_int', "Query parameter 'a' is not an integer."),
+    ('as_float', "Query parameter 'a' is not a number."),
+    ('as_bool', "Query parameter 'a' is not a boolean."),
+])
+def test_malformed_cast(method, message):
+    query = Query.from_string('a=<script>')
+    # The default is for the missing parameters only.
+    for options in ({}, {'default': 1}):
+        with pytest.raises(ParsingException) as exc:
+            getattr(query, method)('a', **options)
+        assert str(exc.value) == message
+
+
+@pytest.mark.parametrize('method', ['as_int', 'as_float', 'as_bool'])
+def test_missing_cast(method):
+    cast = getattr(Query.from_string('b=1'), method)
+    with pytest.raises(KeyError):
+        cast('a')
+    assert cast('a', default=1) == 1
+    assert cast('a', default=None) is None
+
+
+def test_flags():
+    query = Query.from_string('flag&empty=&off=0')
+    assert query.as_bool('flag') is True
+    assert query.as_bool('empty') is True
+    assert query.as_bool('off') is False
+    assert query.as_bool('absent', default=False) is False

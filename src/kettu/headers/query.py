@@ -1,7 +1,11 @@
 import urllib.parse
-from typing import Sequence, Literal
+from collections.abc import Callable
+from typing import Any, Sequence, Literal
 from frozendict import frozendict
 from kettu.exceptions import ParsingException
+
+
+MISSING: Any = object()
 
 
 class Query(frozendict[str, Sequence[str]]):
@@ -17,22 +21,47 @@ class Query(frozendict[str, Sequence[str]]):
         """Return the value list"""
         return super().get(name, [])
 
-    def as_bool(self, key: str) -> bool | None:
+    def _cast(
+            self,
+            key: str,
+            caster: Callable[[str], Any],
+            expected: str,
+            default: Any
+    ) -> Any:
+        if key not in self and default is not MISSING:
+            return default
         value = self[key][0]
+        try:
+            return caster(value)
+        except ValueError as exc:
+            # The value comes from the client: it is not in the message.
+            raise ParsingException(
+                f"Query parameter {key!r} is not {expected}.") from exc
+
+    def _to_bool(self, value: str) -> bool | None:
         value = value.lower()
-        if value in self.TRUE_STRINGS:
+        # The presence of a parameter without a value is enough: '?flag'.
+        if not value or value in self.TRUE_STRINGS:
             return True
-        elif value in self.FALSE_STRINGS:
+        if value in self.FALSE_STRINGS:
             return False
-        elif value in self.NONE_STRINGS:
+        if value in self.NONE_STRINGS:
             return None
-        raise ValueError(f"Can't cast {value!r} to boolean.")
+        raise ValueError(value)
 
-    def as_int(self, key: str) -> int:
-        return int(self[key][0])
+    def as_bool(self, key: str, default: Any = MISSING) -> bool | None:
+        """Cast the first value. `KeyError` is raised if the parameter is
+        missing and has no default, `ParsingException` if it is malformed.
+        """
+        return self._cast(key, self._to_bool, "a boolean", default)
 
-    def as_float(self, key: str) -> float:
-        return float(self[key][0])
+    def as_int(self, key: str, default: Any = MISSING) -> int:
+        """Cast the first value, with the same errors as `as_bool`."""
+        return self._cast(key, int, "an integer", default)
+
+    def as_float(self, key: str, default: Any = MISSING) -> float:
+        """Cast the first value, with the same errors as `as_bool`."""
+        return self._cast(key, float, "a number", default)
 
     @classmethod
     def from_string(

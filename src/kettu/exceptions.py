@@ -3,11 +3,14 @@ from kettu.types import HTTPCode, HeadersT
 
 
 class ParsingException(ValueError):
-    pass
+    """A value is malformed. This is usually a 400 response."""
 
 
-class RangeNotSatisfiable(ValueError):
+class RangeNotSatisfiable(Exception):
     """None of the requested ranges overlaps the content.
+
+    This is not a parsing error: the ranges are valid, but not for this
+    content. It is not a ValueError either, not to be handled as such.
 
     The size is meant for the `Content-Range: bytes */size` header of the
     416 response.

@@ -101,3 +101,8 @@ def test_not_satisfiable(header, size, merge):
     with pytest.raises(RangeNotSatisfiable) as exc:
         Ranges.from_string(header).resolve(size, merge=merge)
     assert exc.value.size == size
+
+
+def test_not_satisfiable_is_not_a_parsing_error():
+    # It would be translated into a 400 response instead of a 416.
+    assert not issubclass(RangeNotSatisfiable, ValueError)

@@ -43,6 +43,7 @@
   `RangeNotSatisfiable` if none is left.
 - `bytes_multipart` is removed.
 - `Query.from_string()` is lenient by default (`strict_parsing=False`).
+- `Query.as_bool()` is true for a parameter without a value, like `?flag`.
 - `ContentType` equality takes the options into account.
 - `MediaType`: the quality is not part of `options` anymore.
 - `REDIRECT_STATUSES` does not contain 304 anymore. `EMPTY_STATUSES` contains
@@ -71,6 +72,8 @@
 - `HTTPError` accepts `headers`, for the statuses that need some.
 - `ResponseHeaders.copy()`, and support for cookies and links in `update()`.
 - The `expires` and `last_modified` properties accept strings.
+- `Query.as_bool()`, `as_int()` and `as_float()` accept a `default`, for the
+  missing parameters. They raise `ParsingException` on malformed values.
 - `py.typed`: the type checkers can use the annotations.
 - `RangeNotSatisfiable`, with the `size` needed by a 416 response.
 - `ResponseHeaders` can be created from any mapping or iterable of pairs.
@@ -113,8 +116,8 @@
 
 ### Upgrading a framework
 
-1. Translate `ValueError` into a 400 response wherever a header is parsed.
-   This covers `ParsingException`.
+1. Translate `ParsingException` into a 400 response. Catching `ValueError`
+   would hide the errors of the application itself.
 2. Translate `RangeNotSatisfiable` into a 416 response, with
    `Content-Range: bytes */{size}`.
 3. Pass the `headers` of `HTTPError` to the response.
