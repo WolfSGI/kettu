@@ -13,8 +13,10 @@ from kettu.exceptions import ParsingException
 _token = r"([\w!#$%&'*+\-.^_`|~]+)"
 _quoted = r'"((?:[^"\\]|\\.)*)"'
 _param = re.compile(rf";\s*{_token}=(?:{_token}|{_quoted})", re.ASCII)
-is_token = re.compile(_token, re.ASCII).fullmatch
-is_media_type = re.compile(f"{_token}/{_token}", re.ASCII).fullmatch
+# RFC 9110 § 5.6.2 : a token is a word without spaces nor separators, such as
+# the name of a header, of a cookie or of a parameter.
+is_http_token = re.compile(_token, re.ASCII).fullmatch
+match_media_type = re.compile(f"{_token}/{_token}", re.ASCII).fullmatch
 _escaped = re.compile(r'\\(["\\])')
 # An unterminated quoted string goes up to the end of the value.
 _list_item = re.compile(
@@ -74,7 +76,7 @@ def quote_parameter(value: str) -> str:
 
     This is the reverse operation of the parsing done by `parse_header`.
     """
-    if is_token(value):
+    if is_http_token(value):
         return value
     # A raw newline would allow a header injection.
     return quote_string(_newline.sub("%0D%0A", value))

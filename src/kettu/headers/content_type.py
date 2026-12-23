@@ -4,7 +4,8 @@ from frozendict import frozendict
 from kettu.exceptions import ParsingException
 from kettu.headers.constants import WEIGHT, Specificity
 from kettu.headers.utils import (
-    is_media_type, parse_header, quality_suffix, quote_parameter, split_header)
+    match_media_type, parse_header, quality_suffix, quote_parameter,
+    split_header)
 
 
 # It can be shared, as it can not be modified. Creating one is slow where
@@ -30,7 +31,7 @@ class ContentType:
     @classmethod
     def from_string(cls, value: str) -> "ContentType":
         mimetype, params = parse_header(value)
-        matched = is_media_type(mimetype)
+        matched = match_media_type(mimetype)
         if matched is None or "*" in matched.groups():
             raise ParsingException("Content type is malformed.")
         return cls(
@@ -117,7 +118,7 @@ class MediaType(ContentType):
         if mimetype == "*":
             # Not valid, but java clients send it: 'text/html, *; q=.2'
             mimetype = "*/*"
-        matched = is_media_type(mimetype)
+        matched = match_media_type(mimetype)
         if matched is None:
             raise ParsingException("Media type is malformed.")
         maintype, subtype = matched.groups()

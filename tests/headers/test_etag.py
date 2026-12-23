@@ -1,6 +1,7 @@
 import pytest
 from kettu.exceptions import ParsingException
 from kettu.headers import ETag, ETags
+from kettu.response import ResponseHeaders
 
 
 def test_etag():
@@ -113,3 +114,36 @@ def test_etags_caster():
 
 def test_etags_as_string():
     assert str(ETags([ETag('a', weak=True)])) == 'W/"a"'
+
+
+@pytest.mark.parametrize('value', [
+    'a"b', 'a b', 'a\tb', 'a\r\nX: y', 'a\0', 'a\x7f', 'é', '€'])
+@pytest.mark.parametrize('weak', [True, False])
+def test_etag_invalid_value(value, weak):
+    etag = ETag(value, weak=weak)
+    with pytest.raises(ValueError):
+        etag.as_header()
+
+    headers = ResponseHeaders()
+    with pytest.raises(ValueError):
+        headers.etag = value
+    with pytest.raises(ValueError):
+        headers.add(etag)
+    assert 'ETag' not in headers
+
+
+@pytest.mark.parametrize('value', [
+    '', 'a,b', "!#$%&'()*+-./:;<=>?@[\\]^_`{|}~"])
+def test_etag_valid_value(value):
+    headers = ResponseHeaders()
+    headers.etag = value
+    assert headers.etag == f'"{value}"'
+    assert ETags.from_string(headers.etag) == {ETag(value)}
+
+
+def test_etag_received_with_an_invalid_value():
+    # What a client sends can always be read and displayed.
+    etags = ETags.from_string('"a b", "é"')
+    assert etags == {ETag('a b'), ETag('é')}
+    assert str(ETag('a b')) == '"a b"'
+    assert str(ETags([ETag('a b')])) == '"a b"'

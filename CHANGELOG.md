@@ -23,6 +23,12 @@
 - `ResponseHeaders` rejects `\r`, `\n` and `\0` in the values with a
   `ValueError`, and what is not a token in the names, like `X Y` or `X:`.
   Cookies are checked by `Cookies.as_headers()`.
+- The name of a cookie must be a token, as required by RFC 6265: `a b`, `a;b`
+  or `user:name` raise a `ValueError`. So does a `path`, `domain` or `samesite`
+  with a semicolon, a control character or anything but ASCII.
+- `ETag.as_header()` raises a `ValueError` if the value has a double quote, a
+  space, a control character or anything but ASCII, as required by RFC 9110.
+  `a"b` was sent as two etags. `str(etag)` does not check anything.
 - `ResponseHeaders` stores and yields the names in lower case, as required by
   HTTP/2 and ASGI: `etag` instead of `Etag`. They are still read and written
   in any case, and the equality ignores it too.
@@ -175,6 +181,9 @@
 - `ETags`: an etag containing a comma was split.
 - `Digest` authorization: unknown parameters are ignored, the names are
   case-insensitive, and escaped quotes are supported.
+- `Cookies`: the values are written and read in UTF-8. `é` was sent in latin-1
+  and `€` could not be sent at all. The values that are not in UTF-8 are read
+  as before.
 - `ResponseHeaders`: `values()` failed with cookies, `clear()` kept the
   cookies and the links, and setting a missing property to `None` failed.
 - `CORSPolicy.preflight()`: `max_age` and `credentials` were missing.

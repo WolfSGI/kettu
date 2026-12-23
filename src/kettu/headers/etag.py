@@ -1,10 +1,14 @@
 import re
 from typing import NamedTuple
 from kettu.exceptions import ParsingException
+from kettu.headers.utils import text_guard
 
 
 # A quoted etag can contain commas.
 _etag = re.compile(r'(?:[Ww]/)?"[^"]*"|[^\s,][^,]*')
+
+# RFC 9110 § 8.8.3 : visible characters only, but the double quote.
+check_etag = text_guard(re.compile(r"[^!#-~]"))
 
 
 class ETag(NamedTuple):
@@ -16,13 +20,15 @@ class ETag(NamedTuple):
     def header_name(self) -> str:
         return "ETag"
 
-    def as_header(self) -> str:
+    def __str__(self) -> str:
         if self.weak:
             return f'W/"{self.value}"'
         return f'"{self.value}"'
 
-    def __str__(self) -> str:
-        return self.as_header()
+    def as_header(self) -> str:
+        """The clients can send any value: it is only checked here."""
+        check_etag(self.value)
+        return str(self)
 
     def __hash__(self) -> int:
         return hash(self.value)
@@ -79,7 +85,7 @@ class ETags(frozenset[ETag]):
     def as_header(self) -> str:
         if ANY in self:
             return '*'
-        return ','.join((etag.as_header() for etag in self))
+        return ','.join((str(etag) for etag in self))
 
     def __str__(self) -> str:
         return self.as_header()

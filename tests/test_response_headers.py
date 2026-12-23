@@ -110,8 +110,8 @@ def test_etag_property():
         'Etag': '"however"'
     }
 
-    headers.etag = ETag("some value", weak=True)
-    assert headers.etag == 'W/"some value"'
+    headers.etag = ETag("some-value", weak=True)
+    assert headers.etag == 'W/"some-value"'
 
 
 def test_content_type_property():
