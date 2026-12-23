@@ -149,3 +149,12 @@ def test_link_unknown_crossorigin():
 
 def test_link_lone_percent():
     assert Link('/100%', 'next').as_header() == '</100%25>; rel=next'
+
+
+def test_links_as_string():
+    links = Links([Link('/a', 'next', title='b')])
+    assert str(links) == str(links[0]) == '</a>; rel=next; title="b"'
+    assert repr(links) == '[<Link: /a; rel=next>]'
+
+    # This link can not be serialized.
+    assert repr(Link('/a', 'b', crossorigin='c')) == '<Link: /a; rel=b>'

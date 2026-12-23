@@ -90,3 +90,23 @@ def test_content_type_equality():
 def test_content_type_caster():
     assert ContentType.caster('A/B; c="d"') == 'a/b;c=d'
     assert ContentType.caster(ContentType('a/b', {'c': 'd'})) == 'a/b;c=d'
+
+
+def test_content_type_as_key():
+    html = ContentType('text/html', {})
+    utf8 = ContentType('text/html', {'charset': 'utf-8'})
+    renderers = {html: 1, utf8: 2}
+    assert renderers[ContentType.from_string('text/html')] == 1
+    assert renderers[ContentType.from_string('text/html;charset=utf-8')] == 2
+    assert {'text/html': 3}[html] == 3
+
+
+def test_content_type_repr():
+    ct = ContentType('text/html', {'charset': 'utf-8'})
+    assert repr(ct) == '<ContentType: text/html;charset=utf-8>'
+
+
+def test_content_type_without_options():
+    ct = ContentType('text/html')
+    assert ct == ContentType.from_string('text/html')
+    assert ct.options == {}

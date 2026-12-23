@@ -60,6 +60,14 @@ def quote_parameter(value: str) -> str:
     return quote_string(_newline.sub("%0D%0A", value))
 
 
+def quality_suffix(quality: float) -> str:
+    """Serialize a weight. 1 is the default: it is left out."""
+    if quality == 1:
+        return ""
+    # Up to 3 decimals, without the trailing zeros.
+    return f";q={round(quality, 3):g}"
+
+
 def quote_uri(value: str, safe: str) -> str:
     """Percent-encode a value, without encoding twice what already is."""
     return quote(_lone_percent.sub("%25", value), safe=safe + "%")

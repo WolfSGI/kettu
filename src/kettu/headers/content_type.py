@@ -4,7 +4,7 @@ from frozendict import frozendict
 from kettu.exceptions import ParsingException
 from kettu.headers.constants import WEIGHT, Specificity
 from kettu.headers.utils import (
-    is_token, parse_header, quote_parameter, split_header)
+    is_token, parse_header, quality_suffix, quote_parameter, split_header)
 
 
 class ContentType:
@@ -16,7 +16,7 @@ class ContentType:
     def __init__(
             self,
             mimetype: str,
-            options: Mapping[str, str],
+            options: Mapping[str, str] = frozendict(),
     ):
         self.mimetype = mimetype
         self.options = options
@@ -51,6 +51,9 @@ class ContentType:
     def __str__(self) -> str:
         return self.as_header()
 
+    def __repr__(self) -> str:
+        return f"<{self.__class__.__name__}: {self}>"
+
     def __eq__(self, other: Any) -> bool:
         if isinstance(other, ContentType):
             return (
@@ -60,6 +63,10 @@ class ContentType:
         if isinstance(other, str):
             return self.mimetype == other
         return False
+
+    def __hash__(self) -> int:
+        # The same as the string it is equal to.
+        return hash(self.mimetype)
 
 
 class MediaType(ContentType):
@@ -75,7 +82,7 @@ class MediaType(ContentType):
             self,
             maintype: str,
             subtype: str,
-            options: Mapping[str, str],
+            options: Mapping[str, str] = frozendict(),
             quality: float = 1.0,
     ):
         mimetype = maintype + '/' + subtype
@@ -124,11 +131,7 @@ class MediaType(ContentType):
         )
 
     def as_header(self) -> str:
-        header = super().as_header()
-        if self.quality != 1:
-            # Up to 3 decimals, without the trailing zeros.
-            header += f";q={round(self.quality, 3):g}"
-        return header
+        return super().as_header() + quality_suffix(self.quality)
 
     @classmethod
     def caster(  # type: ignore[override]
@@ -137,6 +140,14 @@ class MediaType(ContentType):
         if isinstance(value, MediaType):
             return value.as_header()
         return cls.from_string(value).as_header()
+
+    def __eq__(self, other: Any) -> bool:
+        if isinstance(other, MediaType) and self.quality != other.quality:
+            return False
+        return super().__eq__(other)
+
+    # Defining __eq__ removes the inherited method.
+    __hash__ = ContentType.__hash__
 
     def __lt__(self, other: Any) -> bool:
         if isinstance(other, MediaType):
@@ -165,10 +176,13 @@ class Accept(tuple[MediaType, ...]):
     def __new__(cls, values: Sequence[MediaType]) -> "Accept":
         if values:
             return super().__new__(cls, sorted(values))
-        return super().__new__(cls, (MediaType('*', '*', {}),))
+        return super().__new__(cls, (MediaType('*', '*'),))
 
     def as_header(self) -> str:
         return ','.join((media.as_header() for media in self))
+
+    def __str__(self) -> str:
+        return self.as_header()
 
     @classmethod
     def from_string(cls, header: str) -> "Accept":
@@ -188,7 +202,12 @@ class Accept(tuple[MediaType, ...]):
     def _range_for(self, candidate: str | ContentType) -> MediaType | None:
         # Parsed only once, whatever the number of ranges is.
         if not isinstance(candidate, ContentType):
-            candidate = ContentType.from_string(candidate)
+            try:
+                candidate = ContentType.from_string(candidate)
+            except ParsingException as exc:
+                # An error of the developer, not of the client.
+                raise ValueError(
+                    f"Invalid content type: {candidate!r}.") from exc
         return max(
             (media for media in self if media.match(candidate)),
             key=lambda media: media.specificity,

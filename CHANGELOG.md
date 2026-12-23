@@ -69,6 +69,13 @@
   RFC 8187.
 - `ResponseHeaders.location` encodes the URL with `encode_uri()`. What is
   already encoded is kept. Use `headers["Location"]` to skip the encoding.
+- `MediaType` and `Language`: the quality is part of the equality, except with
+  a string or a `ContentType`. `a/b;q=0` was equal to `a/b`.
+- `str()` gives the value of the header for `Accept`, `Language`, `Languages`,
+  `ETags`, `Link` and `Links`, like the other ones. The tag of a `Language`,
+  without the quality, is given by the new `Language.tag`.
+- `Accept` and `Languages`: an invalid candidate raises a `ValueError` that is
+  not a `ParsingException`, as this is an error of the developer.
 - `encode_uri()` keeps the delimiters of the URI, such as `&`, `+` and `:`.
   `/s?a=1&b=2` became `/s?a=1%26b=2`, a single parameter. A value that contains
   a `&` must be encoded first, with `urllib.parse.urlencode`.
@@ -95,6 +102,10 @@
   `Language.match_level()`.
 - `ETag.compare(..., weak=True)`: weak comparison, for `If-None-Match`.
 - `ETags.match()`, with support for the `*` wildcard.
+- `ContentType`, `MediaType`, `Accept`, `Language` and `Languages` can be
+  hashed.
+- `ContentType`, `MediaType`, `Language` and `Link` have a readable `repr()`.
+- `ContentType` and `MediaType`: `options` can be left out.
 - `Multipart.close()`: raise `ParsingException` if the body is truncated.
 - `kettu.request`: `RequestHeaders` parses the headers of a request. A
   framework only has to implement `get_raw()`, according to its transport.
@@ -111,6 +122,8 @@
 
 ### Fixed
 
+- `Language.as_header()`: a quality with more than 3 decimals was not valid.
+  A quality of 1 is left out, as `MediaType` does.
 - `Accept-Language`: every language sent by the clients was kept in memory
   forever. This could be used to exhaust the memory of the server.
 - `Accept`, `Accept-Language`: `q=1` and `q=0` were rejected.

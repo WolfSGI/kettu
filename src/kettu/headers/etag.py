@@ -76,6 +76,9 @@ class ETags(frozenset[ETag]):
             return '*'
         return ','.join((etag.as_header() for etag in self))
 
+    def __str__(self) -> str:
+        return self.as_header()
+
     @classmethod
     def from_string(cls, header: str) -> 'ETags':
         etags = [ETag.from_string(value) for value in _etag.findall(header)]

@@ -208,11 +208,21 @@ class Link:
 
         return header
 
+    def __str__(self) -> str:
+        return self.as_header()
+
+    def __repr__(self) -> str:
+        # Not `as_header`: it can raise an error.
+        return f"<{self.__class__.__name__}: {self.target}; rel={self.rel}>"
+
 
 class Links(list[Link]):
 
     def as_header(self) -> str:
         return ', '.join((link.as_header() for link in self))
+
+    def __str__(self) -> str:
+        return self.as_header()
 
     @classmethod
     def from_string(cls, value: str) -> 'Links':

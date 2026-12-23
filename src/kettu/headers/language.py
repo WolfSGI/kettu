@@ -6,6 +6,7 @@ from langcodes.data_dicts import (
 from langcodes.tag_parser import normalize_characters, parse_tag
 from kettu.exceptions import ParsingException
 from kettu.headers.constants import WEIGHT_PARAM, Specificity
+from kettu.headers.utils import quality_suffix
 
 
 class LanguageTag(NamedTuple):
@@ -100,13 +101,21 @@ class Language:
         except ValueError as exc:
             raise ParsingException("Language tag is malformed.") from exc
 
-    def __str__(self) -> str:
+    @property
+    def tag(self) -> str:
+        """The tag alone, without the quality."""
         if self.language is None:
             return "*"
         return self.language.to_tag()
 
     def as_header(self) -> str:
-        return f"{str(self)};q={self.quality}"
+        return self.tag + quality_suffix(self.quality)
+
+    def __str__(self) -> str:
+        return self.as_header()
+
+    def __repr__(self) -> str:
+        return f"<{self.__class__.__name__}: {self}>"
 
     @classmethod
     def caster(cls, value: "str | Language") -> str:
@@ -123,10 +132,17 @@ class Language:
 
     def __eq__(self, other: Any) -> bool:
         if isinstance(other, Language):
-            return self.language == other.language
+            return (
+                self.language == other.language and
+                self.quality == other.quality
+            )
         if isinstance(other, str):
-            return str(self) == other
+            return self.tag == other
         return False
+
+    def __hash__(self) -> int:
+        # The same as the string it is equal to.
+        return hash(self.tag)
 
     def covers(self, other: 'Language') -> bool:
         """Every subtag of this range is found in the other language."""
@@ -194,6 +210,9 @@ class Languages(tuple[Language, ...]):
     def as_header(self) -> str:
         return ','.join((lang.as_header() for lang in self))
 
+    def __str__(self) -> str:
+        return self.as_header()
+
     @classmethod
     def from_string(cls, header: str) -> 'Languages':
         langs = [
@@ -213,7 +232,11 @@ class Languages(tuple[Language, ...]):
     def _range_for(
             self, candidate: str | Language) -> tuple[Language | None, int]:
         if isinstance(candidate, str):
-            candidate = Language(candidate)
+            try:
+                candidate = Language(candidate)
+            except ValueError as exc:
+                # An error of the developer, not of the client.
+                raise ValueError(f"Invalid language: {candidate!r}.") from exc
         best: Language | None = None
         best_level = 0
         for accepted in self:

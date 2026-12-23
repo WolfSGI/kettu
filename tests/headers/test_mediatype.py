@@ -111,7 +111,7 @@ def test_mediatype_quality():
     assert media.options == {'level': '1'}
     assert media.quality == 0.25
     assert media.as_header() == 'text/html;level=1;q=0.25'
-    assert media == MediaType.from_string('text/html;level=1')
+    assert media == MediaType.from_string('text/html;level=1;q=0.25')
 
 
 def test_accept_main_type_is_not_a_pattern():
@@ -231,3 +231,40 @@ def test_accept_negotiation_with_parameters():
 def test_accept_charset_is_not_required(candidate):
     accept = Accept.from_string('application/json;charset=utf-8')
     assert accept.negotiate([candidate]) == candidate
+
+
+def test_accept_as_key():
+    first = Accept.from_string('text/html, */*;q=0.5')
+    second = Accept.from_string('*/*;q=0.5, text/html')
+    assert len({first, second}) == 1
+
+
+def test_mediatype_equality_with_quality():
+    assert MediaType('a', 'b', {}, 0.5) == MediaType('a', 'b', {}, 0.5)
+    assert MediaType('a', 'b', {}, 0.5) != MediaType('a', 'b', {})
+    # The other types have no quality to compare.
+    assert MediaType('a', 'b', {}, 0.5) == ContentType('a/b', {})
+    assert MediaType('a', 'b', {}, 0.5) == 'a/b'
+    assert Accept.from_string('a/b;q=0') != Accept.from_string('a/b')
+
+
+def test_accept_as_string():
+    accept = Accept.from_string('text/html, */*;q=0.5')
+    assert str(accept) == accept.as_header() == 'text/html,*/*;q=0.5'
+    assert repr(accept) == '(<MediaType: text/html>, <MediaType: */*;q=0.5>)'
+
+
+def test_mediatype_without_options():
+    media = MediaType('text', 'html', quality=0.5)
+    assert media == MediaType.from_string('text/html;q=0.5')
+    assert media.options == {}
+
+
+def test_accept_invalid_candidate():
+    # A ParsingException would be translated into a 400 response.
+    accept = Accept.from_string('text/html')
+    for method in (accept.quality_of, lambda c: accept.negotiate([c])):
+        with pytest.raises(ValueError) as exc:
+            method('html')
+        assert not isinstance(exc.value, ParsingException)
+        assert str(exc.value) == "Invalid content type: 'html'."

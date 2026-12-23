@@ -51,7 +51,7 @@ def test_languages():
     assert langs[1].quality == 0.5
     assert langs[2].quality == 0.3
     assert langs[3].quality == 0.0
-    assert langs.as_header() == 'fr-FR;q=0.8,en-EN;q=0.5,de;q=0.3,ru;q=0.0'
+    assert langs.as_header() == 'fr-FR;q=0.8,en-EN;q=0.5,de;q=0.3,ru;q=0'
 
     langs = Languages.from_string("*;q=0.5, en-EN;q=0.5")
     assert len(langs) == 2
@@ -263,11 +263,57 @@ def test_languages_malformed(value, message):
     assert str(exc.value) == message
 
 
+@pytest.mark.parametrize('quality, header', [
+    (1, 'fr'), (0, 'fr;q=0'), (0.5, 'fr;q=0.5'), (1/3, 'fr;q=0.333'),
+])
+def test_language_quality_as_header(quality, header):
+    assert Language('fr', quality).as_header() == header
+    assert Language.from_string(header).as_header() == header
+
+
+def test_language_as_string():
+    language = Language('fr_ca', 0.5)
+    assert language.tag == 'fr-CA'
+    assert str(language) == language.as_header() == 'fr-CA;q=0.5'
+    assert language == 'fr-CA'
+
+
 def test_language_caster():
     assert Language.caster('FR;q=0.5') == 'fr;q=0.5'
     assert Language.caster(Language('fr', 0.5)) == 'fr;q=0.5'
 
 
 def test_languages_caster():
-    assert Languages.caster('en_us;q=0.5, FR') == 'fr;q=1.0,en-US;q=0.5'
-    assert Languages.caster(Languages.from_string('fr')) == 'fr;q=1.0'
+    assert Languages.caster('en_us;q=0.5, FR') == 'fr,en-US;q=0.5'
+    assert Languages.caster(Languages.from_string('fr')) == 'fr'
+
+
+def test_languages_as_key():
+    assert {Language('fr-FR'): 1}[Language('fr_fr')] == 1
+    assert {'fr-FR': 1}[Language('fr_fr')] == 1
+    first = Languages.from_string('fr, en;q=0.5')
+    second = Languages.from_string('en;q=0.5, fr')
+    assert len({first, second}) == 1
+
+
+def test_language_equality_with_quality():
+    assert Language('fr', 0.5) == Language('fr', 0.5)
+    assert Language('fr', 0.5) != Language('fr')
+    assert Language('fr', 0.5) == 'fr'
+    assert Languages.from_string('fr;q=0') != Languages.from_string('fr')
+
+
+def test_languages_as_string():
+    langs = Languages.from_string('fr, en;q=0.5')
+    assert str(langs) == langs.as_header() == 'fr,en;q=0.5'
+    assert repr(langs) == '(<Language: fr>, <Language: en;q=0.5>)'
+
+
+def test_languages_invalid_candidate():
+    # A ParsingException would be translated into a 400 response.
+    langs = Languages.from_string('fr')
+    for method in (langs.quality_of, lambda c: langs.negotiate([c])):
+        with pytest.raises(ValueError) as exc:
+            method('!!')
+        assert not isinstance(exc.value, ParsingException)
+        assert str(exc.value) == "Invalid language: '!!'."

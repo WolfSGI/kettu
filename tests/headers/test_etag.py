@@ -109,3 +109,7 @@ def test_etags_wildcard():
 def test_etags_caster():
     assert ETags.caster('W/"a"') == 'W/"a"'
     assert ETags.caster(ETags([ETag('a')])) == '"a"'
+
+
+def test_etags_as_string():
+    assert str(ETags([ETag('a', weak=True)])) == 'W/"a"'
