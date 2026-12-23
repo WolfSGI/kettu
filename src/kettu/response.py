@@ -4,9 +4,9 @@ from functools import lru_cache
 from typing import Any, overload
 from kettu.headers import (
     Cookie, Cookies, ContentType, ETag, Links, encode_uri)
-from kettu.headers.utils import (
-    cast_http_datetime, cast_integer, cast_retry_after, check_header_name,
-    check_quoted_list, prevent_injection)
+from kettu.headers.casters import (
+    cast_http_datetime, cast_integer, cast_quoted_list, cast_retry_after)
+from kettu.headers.utils import check_header_name, prevent_injection
 from kettu.types import HeaderT, HeadersT
 
 
@@ -142,7 +142,7 @@ class ResponseHeaders(MutableMapping[str, str], metaclass=HeadersMeta):
     allow = header_property('Allow', multiple=True)
     cache_control = header_property('Cache-Control', multiple=True)
     clear_site_data = header_property(
-        'Clear-Site-Data', multiple=True, caster=check_quoted_list)
+        'Clear-Site-Data', multiple=True, caster=cast_quoted_list)
     content_disposition = header_property(
         'Content-Disposition', multiple=False)
     content_encoding = header_property('Content-Encoding', multiple=True)

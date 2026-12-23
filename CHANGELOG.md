@@ -152,6 +152,9 @@
   the way the values are merged.
 - `text_guard()` creates a function that refuses the characters matched by a
   regular expression. It can be the `caster` of a `header_property`.
+- `kettu.headers.casters`: `cast_integer()`, `cast_http_datetime()`,
+  `cast_retry_after()` and `cast_quoted_list()` can also be used by the
+  headers of another package. They are exported by `kettu.headers`.
 - `kettu.headers.Cookie` is a subclass of the one of `biscuits`.
 - `ResponseHeaders.copy()`, and support for cookies in `update()`.
 - The `expires` and `last_modified` properties accept strings.

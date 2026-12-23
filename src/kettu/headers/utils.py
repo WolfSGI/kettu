@@ -21,7 +21,6 @@ _escaped = re.compile(r'\\(["\\])')
 # An unterminated quoted string goes up to the end of the value.
 _list_item = re.compile(
     r'(?:[^,"]|"(?:[^"\\]|\\.?)*(?:"|\Z))+', re.DOTALL)
-_quoted_list = re.compile(r'"[^"]*"(?:[ \t]*,[ \t]*"[^"]*")*')
 _newline = re.compile(r"\r\n|\r|\n")
 _is_host = re.compile(r"[A-Za-z0-9._:\[\]-]+").fullmatch
 _lone_percent = re.compile(r"%(?![0-9A-Fa-f]{2})")
@@ -82,24 +81,9 @@ def quote_parameter(value: str) -> str:
     return quote_string(_newline.sub("%0D%0A", value))
 
 
-def check_quoted_list(value: str) -> str:
-    """Refuse a list whose values are not all between double quotes."""
-    if not _quoted_list.fullmatch(value):
-        raise ValueError(f"The values must be quoted: {value!r}.")
-    return value
-
-
 def is_digits(value: str) -> bool:
     """`isdigit` alone accepts other digits than the ASCII ones."""
     return value.isascii() and value.isdigit()
-
-
-def cast_integer(value: int | str) -> str:
-    """Write a number of bytes or of seconds: it can not be negative."""
-    text = str(value)
-    if not is_digits(text):
-        raise ValueError(f"Not made of digits: {text!r}.")
-    return text
 
 
 def quality_suffix(quality: float) -> str:
@@ -187,22 +171,6 @@ def serialize_http_datetime(dt: datetime) -> str:
         dt = dt.astimezone(timezone.utc)
     # Not strftime: the names would depend on the locale.
     return format_datetime(dt, usegmt=True)
-
-
-def cast_http_datetime(value: str | datetime) -> str:
-    """Write a date, given as a text or as a datetime."""
-    if isinstance(value, str):
-        value = parse_http_datetime(value)
-    return serialize_http_datetime(value)
-
-
-def cast_retry_after(value: int | str | datetime) -> str:
-    """Write a number of seconds, or a date (RFC 9110 § 10.2.3)."""
-    if isinstance(value, datetime):
-        return serialize_http_datetime(value)
-    if isinstance(value, str) and not is_digits(value):
-        return cast_http_datetime(value)
-    return cast_integer(value)
 
 
 def parse_host(value: str) -> tuple[str, int | None]:
