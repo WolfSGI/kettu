@@ -1,8 +1,33 @@
+import codecs
 import typing as t
 from io import BytesIO
 from multifruits import Parser, extract_filename, parse_content_disposition
 from kettu.exceptions import ParsingException
 from kettu.headers.content_type import ContentType
+
+
+# The charset is chosen by the client: some of the codecs known to python
+# are slow enough to block a server ('punycode' takes a quadratic time).
+SUPPORTED_CHARSETS = frozenset((
+    "ascii",
+    "cp1252",
+    "iso8859-1",
+    "utf-16",
+    "utf-16-be",
+    "utf-16-le",
+    "utf-8",
+))
+
+
+def normalize_charset(charset: str) -> str:
+    """Resolve the aliases ('latin1', 'UTF8'...) and check the support."""
+    try:
+        name = codecs.lookup(charset).name
+    except (LookupError, ValueError):
+        name = None
+    if name not in SUPPORTED_CHARSETS:
+        raise ParsingException("Charset is not supported.")
+    return name
 
 
 class Multipart:
@@ -77,7 +102,8 @@ class Multipart:
             self._current.content_type = content_type
             self._current.params = params
         else:
-            self._current_charset = parsed.options.get("charset") or "utf-8"
+            self._current_charset = normalize_charset(
+                parsed.options.get("charset") or "utf-8")
             self._current = bytearray()
 
     def on_data(self, data: bytes):
@@ -104,12 +130,8 @@ class Multipart:
                 self._current.filename = str(id(self._current))
             self.form.append((name, self._current))
         else:
-            try:
-                value = self._current.decode(self._current_charset)
-            except LookupError:
-                raise ParsingException(
-                    f"Unknown charset: {self._current_charset!r}.")
-            self.form.append((name, value))
+            self.form.append(
+                (name, self._current.decode(self._current_charset)))
         self._current = None
 
     def on_body_complete(self):
