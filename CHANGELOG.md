@@ -35,6 +35,10 @@
 - Empty fields are kept, as `(name, "")`.
 - A part is a file if it has a `filename`. Without one, a `text/*` part is a
   string, decoded with its own charset. Other types are still file objects.
+- The charset of a text part must be UTF-8, UTF-16, ASCII, ISO-8859-1 or
+  Windows-1252. Any other one raises `ParsingException`: some of the codecs
+  known to python are slow enough to block a server. The `charsets` argument
+  replaces this list: `Multipart(..., charsets=SUPPORTED_CHARSETS | {"sjis"})`.
 - The unused `files` slot is removed.
 
 **Others**
@@ -42,6 +46,9 @@
 - `Ranges.resolve()` discards the ranges starting after the end, and raises
   `RangeNotSatisfiable` if none is left.
 - `bytes_multipart` is removed.
+- `encode_uri()` keeps the delimiters of the URI, such as `&`, `+` and `:`.
+  `/s?a=1&b=2` became `/s?a=1%26b=2`, a single parameter. A value that contains
+  a `&` must be encoded first, with `urllib.parse.urlencode`.
 - `Query.from_string()` is lenient by default (`strict_parsing=False`).
 - `Query.as_bool()` is true for a parameter without a value, like `?flag`.
 - `ContentType` equality takes the options into account.

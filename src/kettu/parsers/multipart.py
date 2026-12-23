@@ -1,5 +1,7 @@
-import codecs
 import typing as t
+from encodings import normalize_encoding
+from encodings.aliases import aliases
+from functools import lru_cache
 from io import BytesIO
 from multifruits import Parser, extract_filename, parse_content_disposition
 from kettu.exceptions import ParsingException
@@ -19,15 +21,16 @@ SUPPORTED_CHARSETS = frozenset((
 ))
 
 
-def normalize_charset(charset: str) -> str:
-    """Resolve the aliases ('latin1', 'UTF8'...) and check the support."""
-    try:
-        name = codecs.lookup(charset).name
-    except (LookupError, ValueError):
-        name = None
-    if name not in SUPPORTED_CHARSETS:
-        raise ParsingException("Charset is not supported.")
-    return name
+@lru_cache(maxsize=128)
+def charset_key(charset: str) -> str:
+    """Resolve the aliases ('latin1', 'UTF8'...) of a charset.
+
+    `codecs.lookup` would keep every unknown name sent by the clients in
+    memory: its cache is unbounded in python 3.11 and 3.12. This one must
+    stay bounded for the same reason.
+    """
+    name = normalize_encoding(charset).lower()
+    return aliases.get(name, name)
 
 
 class Multipart:
@@ -35,10 +38,14 @@ class Multipart:
 
     `close` must be called once all the data has been fed: this is the only
     way to detect a truncated body.
+
+    `charsets` are the charsets a text part can declare, under any of their
+    aliases. A part that does not declare any is always decoded as UTF-8.
     """
 
     __slots__ = (
         "form",
+        "_charsets",
         "_parser",
         "_complete",
         "_current",
@@ -47,7 +54,13 @@ class Multipart:
         "_current_charset",
     )
 
-    def __init__(self, content_type: str):
+    def __init__(
+            self,
+            content_type: str,
+            *,
+            charsets: t.Iterable[str] = SUPPORTED_CHARSETS
+    ):
+        self._charsets = frozenset(map(charset_key, charsets))
         try:
             self._parser = Parser(self, content_type.encode())
         except ValueError as exc:
@@ -102,8 +115,12 @@ class Multipart:
             self._current.content_type = content_type
             self._current.params = params
         else:
-            self._current_charset = normalize_charset(
-                parsed.options.get("charset") or "utf-8")
+            charset = "utf-8"
+            if declared := parsed.options.get("charset"):
+                charset = charset_key(declared)
+                if charset not in self._charsets:
+                    raise ParsingException("Charset is not supported.")
+            self._current_charset = charset
             self._current = bytearray()
 
     def on_data(self, data: bytes):

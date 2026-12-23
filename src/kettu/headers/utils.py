@@ -21,10 +21,11 @@ _newline = re.compile(r"\r\n|\r|\n")
 _lone_percent = re.compile(r"%(?![0-9A-Fa-f]{2})")
 
 
-# Safe characters
-_safe_uri_path_chars = "+&=/"
-_safe_uri_query_chars = "?/="
-_safe_uri_fragment_chars = "?/#+&="
+# RFC 3986 § 3.3 to 3.5: what is allowed without being encoded, besides the
+# unreserved characters that `quote` never encodes.
+_safe_uri_path_chars = "/:@!$&'()*+,;="
+_safe_uri_query_chars = _safe_uri_path_chars + "?"
+_safe_uri_fragment_chars = _safe_uri_query_chars
 
 
 def dequote(value: str) -> str:
@@ -64,6 +65,11 @@ def quote_uri(value: str, safe: str) -> str:
 
 
 def encode_uri(value: str) -> str:
+    """Encode what is not allowed in a URI, and keep its delimiters.
+
+    '&' always separates two parameters: a value that contains one must be
+    encoded before the URI is assembled, with `urllib.parse.urlencode`.
+    """
     (scheme, netloc, path, query, fragment) = urlsplit(value)
     if path:
         path = quote_uri(path, safe=_safe_uri_path_chars)

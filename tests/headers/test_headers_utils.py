@@ -1,3 +1,4 @@
+import pytest
 from kettu.headers import utils
 
 
@@ -7,10 +8,18 @@ def test_encode_uri():
         "http://www.mysite.com/a%20file%20with%20spaces.html"
     )
 
+    # These are two parameters: 'search' and ' africain'.
     uri = "http://test.fr/url!/éléphant?search=gris & africain"
     assert utils.encode_uri(uri) == (
-        "http://test.fr/url%21/%C3%A9l%C3%A9phant?search=gris%20%26%20africain"
+        "http://test.fr/url!/%C3%A9l%C3%A9phant?search=gris%20&%20africain"
     )
+
+
+@pytest.mark.parametrize('uri', [
+    '/s?a=1&b=2', '/s?q=a+b', '/a:b@c,d;e', "/a!$&'()*+,;=", '/s?a=%26',
+])
+def test_encode_uri_keeps_the_delimiters(uri):
+    assert utils.encode_uri(uri) == uri
 
 
 def test_encode_uri_only_once():
