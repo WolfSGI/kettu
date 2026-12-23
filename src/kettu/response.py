@@ -5,8 +5,8 @@ from typing import Any, overload
 from kettu.headers import (
     Cookie, Cookies, ContentType, ETag, Links, encode_uri)
 from kettu.headers.utils import (
-    cast_http_datetime, check_header_name, check_quoted_list,
-    prevent_injection)
+    cast_http_datetime, cast_integer, cast_retry_after, check_header_name,
+    check_quoted_list, prevent_injection)
 from kettu.types import HeaderT, HeadersT
 
 
@@ -137,8 +137,8 @@ class ResponseHeaders(MutableMapping[str, str], metaclass=HeadersMeta):
     access_control_expose_headers = header_property(
         'Access-Control-Expose-Headers', multiple=True)
     access_control_max_age = header_property(
-        'Access-Control-Max-Age', multiple=False)
-    age = header_property('Age', multiple=False)
+        'Access-Control-Max-Age', multiple=False, caster=cast_integer)
+    age = header_property('Age', multiple=False, caster=cast_integer)
     allow = header_property('Allow', multiple=True)
     cache_control = header_property('Cache-Control', multiple=True)
     clear_site_data = header_property(
@@ -147,7 +147,8 @@ class ResponseHeaders(MutableMapping[str, str], metaclass=HeadersMeta):
         'Content-Disposition', multiple=False)
     content_encoding = header_property('Content-Encoding', multiple=True)
     content_language = header_property('Content-Language', multiple=True)
-    content_length = header_property('Content-Length', multiple=False)
+    content_length = header_property(
+        'Content-Length', multiple=False, caster=cast_integer)
     content_location = header_property(
         'Content-Location', multiple=False, caster=encode_uri)
     content_range = header_property('Content-Range', multiple=False)
@@ -173,7 +174,8 @@ class ResponseHeaders(MutableMapping[str, str], metaclass=HeadersMeta):
     location = header_property('Location', multiple=False, caster=encode_uri)
     permissions_policy = header_property('Permissions-Policy', multiple=True)
     referrer_policy = header_property('Referrer-Policy', multiple=True)
-    retry_after = header_property('Retry-After', multiple=False)
+    retry_after = header_property(
+        'Retry-After', multiple=False, caster=cast_retry_after)
     server = header_property('Server', multiple=False)
     strict_transport_security = header_property(
         'Strict-Transport-Security', multiple=False)

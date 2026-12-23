@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from collections.abc import Iterator, Sequence
+from kettu.headers.utils import is_digits
 from kettu.types import HTTPMethod
 
 
@@ -16,6 +17,8 @@ class CORSPolicy:
         if self.credentials and self.origin == "*":
             # The browsers reject this combination.
             raise ValueError("Credentials require an explicit origin.")
+        if self.max_age is not None and not is_digits(str(self.max_age)):
+            raise ValueError(f"Invalid max_age: {self.max_age!r}.")
 
     def headers(self) -> Iterator[tuple[str, str]]:
         yield "Access-Control-Allow-Origin", self.origin

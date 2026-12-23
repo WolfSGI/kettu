@@ -42,12 +42,28 @@ def test_query_as_float():
     request = Request.blank('/?key=-75,5', method='GET')
     query = Query.from_string(request.environ['QUERY_STRING'])
     with pytest.raises(ValueError):
-        query.as_int('key')
+        query.as_float('key')
 
     request = Request.blank('/?key=dang!', method='GET')
     query = Query.from_string(request.environ['QUERY_STRING'])
     with pytest.raises(ValueError):
-        query.as_int('key')
+        query.as_float('key')
+
+
+@pytest.mark.parametrize('value', [
+    'nan', 'NaN', '-nan', 'inf', '-inf', 'Infinity', '1e400', '-1e400',
+    '', '-75,5', 'dang!'])
+def test_query_as_float_invalid(value):
+    query = Query.from_string(f'key={value}')
+    with pytest.raises(ParsingException) as exc:
+        query.as_float('key')
+    assert str(exc.value) == "Query parameter 'key' is not a number."
+
+
+@pytest.mark.parametrize('value, expected', [
+    ('1e3', 1000.0), ('-0', 0.0), ('.5', 0.5), ('1e-400', 0.0)])
+def test_query_as_float_valid(value, expected):
+    assert Query.from_string(f'key={value}').as_float('key') == expected
 
 
 def test_query_as_bool():

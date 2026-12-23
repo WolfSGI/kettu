@@ -6,6 +6,7 @@ from kettu.exceptions import ParsingException
 from kettu.headers import (
     Accept, Authorization, ContentType, Cookies, ETag, ETags, Languages,
     Ranges, parse_host, parse_http_datetime)
+from kettu.headers.utils import is_digits
 
 
 T = TypeVar("T")
@@ -13,7 +14,7 @@ D = TypeVar("D")
 
 
 def parse_content_length(value: str) -> int:
-    if not (value.isascii() and value.isdigit() and len(value) <= 18):
+    if not is_digits(value) or len(value) > 18:
         raise ParsingException("Content length is malformed.")
     return int(value)
 

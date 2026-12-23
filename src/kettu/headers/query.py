@@ -1,3 +1,4 @@
+import math
 import urllib.parse
 from collections.abc import Callable, Sequence, Set
 from typing import Any, Literal, TypeVar, overload
@@ -57,6 +58,13 @@ class Query(frozendict[str, Sequence[str]]):
             return None
         raise ValueError(value)
 
+    def _to_float(self, value: str) -> float:
+        number = float(value)
+        # 'nan', 'inf', or a number that is too large, like '1e400'.
+        if not math.isfinite(number):
+            raise ValueError(value)
+        return number
+
     @overload
     def as_bool(self, key: str) -> bool | None: ...
 
@@ -87,7 +95,7 @@ class Query(frozendict[str, Sequence[str]]):
 
     def as_float(self, key: str, default: Any = MISSING) -> Any:
         """Cast the first value, with the same errors as `as_bool`."""
-        return self._cast(key, float, "a number", default)
+        return self._cast(key, self._to_float, "a number", default)
 
     @classmethod
     def from_string(

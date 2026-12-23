@@ -29,6 +29,12 @@
 - `ETag.as_header()` raises a `ValueError` if the value has a double quote, a
   space, a control character or anything but ASCII, as required by RFC 9110.
   `a"b` was sent as two etags. `str(etag)` does not check anything.
+- `content_length`, `age` and `access_control_max_age`, in `ResponseHeaders`,
+  accept an integer. They raise a `ValueError` if the value is not made of
+  digits, like `abc` or `-1`. So does `CORSPolicy` for `max_age`: use `0` to
+  disable the cache, `-1` is not valid.
+- `ResponseHeaders.retry_after` accepts an integer, a `datetime` or a text. It
+  raises a `ValueError` if this is neither a number of seconds nor a date.
 - `ResponseHeaders` stores and yields the names in lower case, as required by
   HTTP/2 and ASGI: `etag` instead of `Etag`. They are still read and written
   in any case, and the equality ignores it too.
@@ -102,6 +108,8 @@
   a `ValueError`, instead of being removed.
 - `Query.from_string()` is lenient by default (`strict_parsing=False`).
 - `Query.as_bool()` is true for a parameter without a value, like `?flag`.
+- `Query.as_float()` raises a `ParsingException` for `nan`, `inf` and the
+  numbers that are too large, like `1e400`.
 - `ContentType` equality takes the options into account.
 - `MediaType`: the quality is not part of `options` anymore.
 - `REDIRECT_STATUSES` does not contain 304 anymore. `EMPTY_STATUSES` contains

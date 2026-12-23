@@ -89,6 +89,19 @@ def check_quoted_list(value: str) -> str:
     return value
 
 
+def is_digits(value: str) -> bool:
+    """`isdigit` alone accepts other digits than the ASCII ones."""
+    return value.isascii() and value.isdigit()
+
+
+def cast_integer(value: int | str) -> str:
+    """Write a number of bytes or of seconds: it can not be negative."""
+    text = str(value)
+    if not is_digits(text):
+        raise ValueError(f"Not made of digits: {text!r}.")
+    return text
+
+
 def quality_suffix(quality: float) -> str:
     """Serialize a weight. 1 is the default: it is left out."""
     if quality == 1:
@@ -177,9 +190,19 @@ def serialize_http_datetime(dt: datetime) -> str:
 
 
 def cast_http_datetime(value: str | datetime) -> str:
+    """Write a date, given as a text or as a datetime."""
     if isinstance(value, str):
         value = parse_http_datetime(value)
     return serialize_http_datetime(value)
+
+
+def cast_retry_after(value: int | str | datetime) -> str:
+    """Write a number of seconds, or a date (RFC 9110 § 10.2.3)."""
+    if isinstance(value, datetime):
+        return serialize_http_datetime(value)
+    if isinstance(value, str) and not is_digits(value):
+        return cast_http_datetime(value)
+    return cast_integer(value)
 
 
 def parse_host(value: str) -> tuple[str, int | None]:
