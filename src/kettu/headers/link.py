@@ -1,6 +1,6 @@
 import re
 from urllib.parse import quote, unquote_to_bytes
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from kettu.exceptions import ParsingException
 from kettu.headers.utils import (
     quote_parameter, quote_string, quote_uri, unescape)
@@ -214,6 +214,12 @@ class Links(list[Link]):
             Link.from_params(target, params)
             for target, params in split_links(value)
         )
+
+    @classmethod
+    def caster(cls, value: 'str | Iterable[Link]') -> str:
+        if isinstance(value, str):
+            value = cls.from_string(value)
+        return cls(value).as_header()
 
     def add(self, *args, **kwargs):
         link = Link(*args, **kwargs)

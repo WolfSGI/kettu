@@ -17,7 +17,11 @@
 - `ResponseHeaders.items()` yields one `Set-Cookie` pair per cookie. Do not
   turn it into a `dict`: only the last cookie would remain.
 - `ResponseHeaders` rejects `\r`, `\n` and `\0` in names and values with a
-  `ValueError`. Cookies and links are checked by `items()`.
+  `ValueError`. Cookies are checked by `items()`.
+- `ResponseHeaders.links` works like `etag`: it is assigned with a string or
+  with several `Link`, and read as a string. Replace `headers.links.add(...)`
+  with `headers.add("Link", Link(...).as_header())`. `headers["Link"]` can be
+  assigned too.
 - Header values must be strings: anything else raises a `TypeError`.
 - `UNSET` is evaluated as false.
 - `ResponseHeaders.add()` replaces the headers that can only have one value,
@@ -77,7 +81,7 @@
   framework only has to implement `get_raw()`, according to its transport.
   `merge_headers()` merges the headers received several times.
 - `HTTPError` accepts `headers`, for the statuses that need some.
-- `ResponseHeaders.copy()`, and support for cookies and links in `update()`.
+- `ResponseHeaders.copy()`, and support for cookies in `update()`.
 - The `expires` and `last_modified` properties accept strings.
 - `Query.as_bool()`, `as_int()` and `as_float()` accept a `default`, for the
   missing parameters. They raise `ParsingException` on malformed values.

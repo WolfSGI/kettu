@@ -5,31 +5,40 @@ from datetime import datetime
 from types import MappingProxyType
 from kettu.response import ResponseHeaders, UNSET
 from kettu.exceptions import ParsingException
-from kettu.headers import ETag
+from kettu.headers import ETag, Link, Links
 
 
-def test_link_container():
+def test_links_property():
     headers = ResponseHeaders()
-
+    assert headers.links is UNSET
     assert "Link" not in headers
-    headers.links.add("http://example.com/TheBook/chapter2", "previous")
-    assert len(headers) == 1
-    assert list(headers.items()) == [
-        ('Link', '<http://example.com/TheBook/chapter2>; rel=previous')
-    ]
 
-    headers.links.add("/", "next", anchor="#top")
-    assert len(headers) == 1
-    assert list(headers.items()) == [(
-        'Link',
+    headers.links = "</a>;rel=next"
+    assert headers.links == '</a>; rel=next'
+    assert headers == {'Link': '</a>; rel=next'}
+
+    headers.links = Links([
+        Link("http://example.com/TheBook/chapter2", "previous"),
+        Link("/", "next", anchor="#top"),
+    ])
+    assert headers['Link'] == (
         '<http://example.com/TheBook/chapter2>; rel=previous, '
         '</>; rel=next; anchor="#top"'
-    )]
+    )
+    assert len(headers) == 1
 
-    assert "Link" in headers
-    del headers["Link"]
-    assert len(headers) == 0
-    assert list(headers.items()) == []
+    with pytest.raises(ParsingException):
+        headers.links = '/a'
+
+    del headers.links
+    assert headers == {}
+
+
+def test_links_are_merged():
+    headers = ResponseHeaders()
+    headers.add('Link', '</a>; rel=next')
+    headers.add('Link', Link('/b', 'last').as_header())
+    assert headers.links == '</a>; rel=next, </b>; rel=last'
 
 
 def test_location_property():
@@ -271,10 +280,10 @@ def test_cookies_and_links_in_mapping():
     headers = ResponseHeaders({'X-Header': 'test'})
     headers.cookies.set('a', 'b')
     headers.cookies.set('c', 'd')
-    headers.links.add('/next', 'next')
+    headers.links = '</next>; rel=next'
 
     assert list(headers.values()) == [
-        'test', 'a=b; Path=/', 'c=d; Path=/', '</next>; rel=next'
+        'test', '</next>; rel=next', 'a=b; Path=/', 'c=d; Path=/'
     ]
     assert headers['link'] == '</next>; rel=next'
 
@@ -283,8 +292,6 @@ def test_cookies_and_links_in_mapping():
         headers['Set-Cookie']
     with pytest.raises(KeyError, match='cookies'):
         headers['Set-Cookie'] = 'a=b'
-    with pytest.raises(KeyError, match='links'):
-        headers['Link'] = '</next>; rel=next'
 
     headers.clear()
     assert not headers
@@ -313,9 +320,9 @@ def test_no_header_injection(value):
         list(headers.items())
 
     headers = ResponseHeaders()
-    headers.links.add('/', 'next', title=value)
     with pytest.raises(ValueError):
-        list(headers.items())
+        headers.links = [Link('/', 'next', title=value)]
+    assert not headers
 
 
 def test_headers_from_iterables():
@@ -334,7 +341,7 @@ def test_headers_subclass():
 
     headers = ResponseHeaders({'X-Header': 'test'})
     headers.cookies.set('a', 'b')
-    headers.links.add('/next', 'next')
+    headers.links = '</next>; rel=next'
 
     copied = MyHeaders(headers)
     assert isinstance(copied, MyHeaders)
@@ -348,22 +355,19 @@ def test_update_with_headers():
     headers = ResponseHeaders({'X-Header': 'a', 'X-Kept': 'b'})
     headers.cookies.set('a', '1')
     headers.cookies.set('b', '1')
-    headers.links.add('/old', 'next')
+    headers.links = '</old>; rel=next'
 
     other = ResponseHeaders({'X-Header': 'c'})
     other.cookies.set('b', '2')
     headers.update(other)
     assert list(headers.items()) == [
-        ('X-Header', 'c'), ('X-Kept', 'b'),
+        ('X-Header', 'c'), ('X-Kept', 'b'), ('Link', '</old>; rel=next'),
         ('Set-Cookie', 'a=1; Path=/'), ('Set-Cookie', 'b=2; Path=/'),
-        ('Link', '</old>; rel=next'),
     ]
 
-    other.links.add('/new', 'next')
+    other.links = '</new>; rel=next'
     headers.update(other)
-    assert headers['Link'] == '</new>; rel=next'
-    headers.links.add('/last', 'last')
-    assert len(other.links) == 1
+    assert headers.links == '</new>; rel=next'
 
 
 def test_update_with_other_types():
@@ -378,18 +382,18 @@ def test_update_with_other_types():
 def test_copy(copier):
     headers = ResponseHeaders({'X-Header': 'a'})
     headers.cookies.set('a', 'b')
-    headers.links.add('/next', 'next')
+    headers.links = '</next>; rel=next'
     copied = copier(headers)
     assert copied == headers
     assert copied is not headers
 
     copied['X-Header'] = 'b'
     copied.cookies.set('c', 'd')
-    copied.links.add('/last', 'last')
+    copied.links = '</last>; rel=last'
     assert list(headers.items()) == [
         ('X-Header', 'a'),
-        ('Set-Cookie', 'a=b; Path=/'),
         ('Link', '</next>; rel=next'),
+        ('Set-Cookie', 'a=b; Path=/'),
     ]
 
 

@@ -59,10 +59,9 @@ def header_property(
 
 
 class ResponseHeaders(MutableMapping[str, str]):
-    __slots__ = ("_cookies", "_links", "_headers")
+    __slots__ = ("_cookies", "_headers")
 
     _cookies: Cookies | None
-    _links: Links | None
     _headers: MutableMapping
 
     last_modified = header_property(
@@ -85,6 +84,10 @@ class ResponseHeaders(MutableMapping[str, str]):
         'Expires', caster=cast_http_datetime
     )
 
+    links = header_property(
+        'Link', caster=Links.caster
+    )
+
     location = header_property(
         'Location',
     )
@@ -97,7 +100,6 @@ class ResponseHeaders(MutableMapping[str, str]):
             return data
         inst = super().__new__(cls)
         inst._cookies = None
-        inst._links = None
         inst._headers = {}
         if data is None:
             return inst
@@ -114,12 +116,6 @@ class ResponseHeaders(MutableMapping[str, str]):
             self._cookies = Cookies()
         return self._cookies
 
-    @property
-    def links(self) -> Links:
-        if self._links is None:
-            self._links = Links()
-        return self._links
-
     def __repr__(self):
         return f"<{self.__class__.__name__}: [{len(self)}]>"
 
@@ -128,39 +124,27 @@ class ResponseHeaders(MutableMapping[str, str]):
         if name == "Set-Cookie":
             # There is one header per cookie.
             raise KeyError("Set-Cookie: use the 'cookies' attribute.")
-        if name == "Link" and self._links:
-            return self._links.as_header()
         return self._headers[name]
 
     def __len__(self):
         length = len(self._headers)
         if self._cookies:
             length += 1
-        if self._links:
-            length += 1
         return length
 
     def __contains__(self, name: str):
         name = name.title()
-        if name == "Link":
-            return bool(self._links)
         if name == "Set-Cookie":
             return bool(self._cookies)
         return name in self._headers
 
     def __bool__(self):
-        return (
-            bool(self._headers) or
-            bool(self._cookies) or
-            bool(self._links)
-        )
+        return bool(self._headers) or bool(self._cookies)
 
     def __setitem__(self, name: str, value: str):
         name = name.title()
         if name == 'Set-Cookie':
             raise KeyError("Set-Cookie: use the 'cookies' attribute.")
-        if name == 'Link':
-            raise KeyError("Link: use the 'links' attribute.")
         check_header(name, value)
         self._headers[name] = value
 
@@ -168,24 +152,19 @@ class ResponseHeaders(MutableMapping[str, str]):
         name = name.title()
         if name == "Set-Cookie":
             self._cookies = None
-        elif name == "Link":
-            self._links = None
         else:
             del self._headers[name]
 
     def clear(self):
         self._headers.clear()
         self._cookies = None
-        self._links = None
 
     def update(self, other: HeadersT = (), /, **kwargs: str):
-        """The cookies are merged by name, the links are replaced."""
+        """The cookies are merged by name, the other headers are replaced."""
         if isinstance(other, ResponseHeaders):
             self._headers.update(other._headers)
             if other._cookies:
                 self.cookies.update(other._cookies)
-            if other._links:
-                self._links = Links(other._links)
             other = ()
         super().update(other, **kwargs)
 
@@ -209,8 +188,6 @@ class ResponseHeaders(MutableMapping[str, str]):
         yield from self._headers.keys()
         if self._cookies:
             yield "Set-Cookie"
-        if self._links:
-            yield "Link"
 
     def items(self):
         yield from self._headers.items()
@@ -218,8 +195,6 @@ class ResponseHeaders(MutableMapping[str, str]):
             # Set-Cookie can't be folded: one pair per cookie.
             for value in self._cookies.as_headers():
                 yield check_header("Set-Cookie", value)
-        if self._links:
-            yield check_header("Link", self._links.as_header())
 
     def values(self):
         for _, value in self.items():
