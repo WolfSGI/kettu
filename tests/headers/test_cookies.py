@@ -2,7 +2,7 @@ from biscuits import Cookie
 from kettu.headers import Cookies
 
 
-def test_request_parse_cookies():
+def test_cookies_from_string():
     # A simple cookie
     cookie = Cookie(name='key', value='value')
     cookies = Cookies.from_string(str(cookie))

@@ -3,7 +3,7 @@ from kettu.exceptions import ParsingException
 from kettu.headers.link import Link, Links
 
 
-def test_simple_link():
+def test_link_simple():
     link = Link("http://example.com/TheBook/chapter2", "previous")
     assert link.as_header() == (
         "<http://example.com/TheBook/chapter2>; rel=previous"
@@ -77,12 +77,12 @@ def test_link_equality():
     (Link('/a', 'preload', foo='bar', note='a b', nopush=None),
      '</a>; rel=preload; foo=bar; note="a b"; nopush'),
 ])
-def test_roundtrip(link, header):
+def test_link_roundtrip(link, header):
     assert link.as_header() == header
     assert Link.from_string(header) == link
 
 
-def test_encoded_target():
+def test_link_encoded_target():
     assert Link('/é t"é>', 'next').as_header() == (
         '</%C3%A9%20t%22%C3%A9%3E>; rel=next')
 
@@ -97,7 +97,7 @@ def test_links_roundtrip():
     assert Links.from_string(' , </a>;rel=b,, ') == [Link('/a', 'b')]
 
 
-def test_parameters_parsing():
+def test_link_parameters_parsing():
     link = Link.from_string(
         '</a>;REL = "next";rel=last; type=text/css; crossorigin=""')
     assert link == Link(
@@ -122,23 +122,23 @@ def test_parameters_parsing():
     "</a>; rel=b; title*=nope'fr'foo",
     "</a>; rel=b; title*=UTF-8'fr'%FF",
 ])
-def test_malformed_link(header):
+def test_link_malformed(header):
     with pytest.raises(ParsingException):
         Link.from_string(header)
     with pytest.raises(ParsingException):
         Links.from_string(header)
 
 
-def test_single_link():
+def test_link_expects_a_single_one():
     for header in ('', '</a>; rel=b, </c>; rel=d'):
         with pytest.raises(ParsingException):
             Link.from_string(header)
 
 
-def test_unknown_crossorigin():
+def test_link_unknown_crossorigin():
     with pytest.raises(ValueError):
         Link('/a', 'b', crossorigin='foo').as_header()
 
 
-def test_lone_percent():
+def test_link_lone_percent():
     assert Link('/100%', 'next').as_header() == '</100%25>; rel=next'

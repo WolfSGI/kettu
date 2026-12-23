@@ -1,6 +1,7 @@
 import langcodes
 import pytest
 from langcodes.data_dicts import LANGUAGE_REPLACEMENTS, LIKELY_SUBTAGS
+from kettu.exceptions import ParsingException
 from kettu.headers import Languages, Language
 from kettu.headers.constants import Specificity
 from kettu.headers.language import LanguageTag, parse_language_tag
@@ -77,7 +78,7 @@ def test_language_negotiation():
     ('1', 1.0), ('1.', 1.0), ('1.0', 1.0), ('1.000', 1.0),
 ])
 @pytest.mark.parametrize('param', ['q', 'Q'])
-def test_valid_weights(param, weight, quality):
+def test_languages_valid_weights(param, weight, quality):
     parsed = Languages.from_string(f'fr;{param}={weight}')
     assert parsed[0].quality == quality
 
@@ -85,12 +86,12 @@ def test_valid_weights(param, weight, quality):
 @pytest.mark.parametrize('weight', [
     '', '.5', '2', '1.1', '1.001', '0.1234', '1.0000', '-1', '01', 'abc',
 ])
-def test_invalid_weights(weight):
+def test_languages_invalid_weights(weight):
     with pytest.raises(ValueError):
         Languages.from_string(f'fr;q={weight}')
 
 
-def test_null_weight_is_an_exclusion():
+def test_languages_null_weight_is_an_exclusion():
     langs = Languages.from_string('en;q=0, fr;q=1')
     assert langs == ('fr', 'en')
     assert langs.quality_of('en') == 0
@@ -111,7 +112,7 @@ def test_null_weight_is_an_exclusion():
     assert langs.negotiate(('en',)) is None
 
 
-def test_negotiation_honors_the_region():
+def test_languages_negotiation_honors_the_region():
     langs = Languages.from_string('en-GB')
     assert langs.negotiate(('en-US', 'en-GB')) == 'en-GB'
     # The exact language is preferred over the generic one.
@@ -124,19 +125,19 @@ def test_negotiation_honors_the_region():
     assert langs.negotiate(('en-US',)) == 'en-US'
 
 
-def test_match_with_script():
+def test_language_match_with_script():
     assert Language('zh-Hant').match('zh-Hant-TW')
     assert Language('zh-TW').match('zh-Hant-TW')
     assert not Language('zh-Hant').match('zh-Hans')
     assert not Language('zh-Hant-TW').match('zh-Hans-CN')
 
 
-def test_match_wildcard_candidate():
+def test_language_match_wildcard_candidate():
     assert Language('*').match(Language('*'))
     assert not Language('en').match(Language('*'))
 
 
-def test_covers():
+def test_language_covers():
     assert Language('en').covers(Language('en'))
     assert Language('en').covers(Language('en-GB'))
     assert not Language('en-GB').covers(Language('en'))
@@ -149,7 +150,7 @@ def test_covers():
     assert not Language('en').covers(Language('*'))
 
 
-def test_is_variant_of():
+def test_language_is_variant_of():
     assert Language('fr-CA').is_variant_of(Language('fr-FR'))
     assert Language('zh-TW').is_variant_of(Language('zh-Hant'))
     assert not Language('zh-TW').is_variant_of(Language('zh-CN'))
@@ -183,7 +184,7 @@ def test_is_variant_of():
     ('zh-TW', ('zh-CN',), None, None),
     ('zh-TW', ('zh-Hans', 'zh-Hant'), None, 'zh-Hant'),
 ])
-def test_negotiation_strictness(header, supported, strict, lenient):
+def test_languages_negotiation_strictness(header, supported, strict, lenient):
     langs = Languages.from_string(header)
     assert langs.negotiate(supported) == strict
     assert langs.negotiate(supported, strict=False) == lenient
@@ -197,7 +198,7 @@ def test_negotiation_strictness(header, supported, strict, lenient):
         assert result is instances[supported.index(lenient)]
 
 
-def test_strict_is_keyword_only():
+def test_languages_strict_is_keyword_only():
     with pytest.raises(TypeError):
         Languages.from_string('fr').negotiate(('fr',), False)
 
@@ -216,13 +217,13 @@ def test_strict_is_keyword_only():
     ('zh-min-nan', LanguageTag('nan'), 'nan'),
     ('en-UK', LanguageTag('en', None, 'GB'), 'en-GB'),
 ])
-def test_parse_language_tag(value, tag, normalized):
+def test_language_tag(value, tag, normalized):
     assert parse_language_tag(value) == tag
     assert tag.to_tag() == normalized
     assert str(Language(value)) == normalized
 
 
-def test_same_results_as_langcodes():
+def test_language_tag_same_results_as_langcodes():
     """We rely on its internals: this detects any discrepancy."""
     tags = {*LANGUAGE_REPLACEMENTS, *LIKELY_SUBTAGS}
     for language in ('fr', 'en', 'zh', 'sr', 'uz', 'pa', 'ku', 'iw', 'sh'):
@@ -239,7 +240,7 @@ def test_same_results_as_langcodes():
             assert tag.likely_script == expected.maximize().script, value
 
 
-def test_unknown_languages_are_not_kept_in_memory():
+def test_languages_unknown_are_not_kept_in_memory():
     caches = (langcodes.Language._PARSE_CACHE, langcodes.Language._INSTANCES)
     before = [len(cache) for cache in caches]
     for i in range(2000):
@@ -249,3 +250,24 @@ def test_unknown_languages_are_not_kept_in_memory():
 
     info = parse_language_tag.cache_info()
     assert info.currsize <= info.maxsize
+
+
+@pytest.mark.parametrize('value, message', [
+    ('', 'At least one language is expected.'),
+    ('x!!y', 'Language tag is malformed.'),
+    ('fr;q=2', 'Language quality is malformed.'),
+])
+def test_languages_malformed(value, message):
+    with pytest.raises(ParsingException) as exc:
+        Languages.from_string(value)
+    assert str(exc.value) == message
+
+
+def test_language_caster():
+    assert Language.caster('FR;q=0.5') == 'fr;q=0.5'
+    assert Language.caster(Language('fr', 0.5)) == 'fr;q=0.5'
+
+
+def test_languages_caster():
+    assert Languages.caster('en_us;q=0.5, FR') == 'fr;q=1.0,en-US;q=0.5'
+    assert Languages.caster(Languages.from_string('fr')) == 'fr;q=1.0'

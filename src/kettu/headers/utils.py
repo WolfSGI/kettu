@@ -172,5 +172,9 @@ def parse_wsgi_path(path: str) -> str:
             decoded = path.encode("latin-1").decode("utf-8")
         except UnicodeError as exc:
             raise ParsingException("Path is not valid UTF-8.") from exc
+        if decoded.startswith("//"):
+            # PurePosixPath keeps two leading slashes. As a redirection, this
+            # would lead to another host.
+            decoded = "/" + decoded.lstrip("/")
         return str(PurePosixPath(decoded))
     return "/"

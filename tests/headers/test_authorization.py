@@ -12,7 +12,7 @@ def test_authorization_header():
     assert auth == ('bearer', 'Some Token Value')
 
 
-def test_digest_authorization_header():
+def test_authorization_digest():
     auth = Authorization.from_string("""Digest realm="testrealm@host.com",
                qop="auth,auth-int",
                nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093",
@@ -74,18 +74,18 @@ def test_digest_authorization_header():
     )
 
 
-def test_digest_unknown_parameters_are_ignored():
+def test_authorization_digest_unknown_parameters():
     auth = Authorization.from_string(
         'Digest realm="a", foo="b", auth-param=1, uri="/"')
     assert auth.credentials == DigestAuthParams(realm='a', uri='/')
 
 
-def test_digest_parameters_are_case_insensitive():
+def test_authorization_digest_case_insensitive():
     auth = Authorization.from_string('DIGEST Realm="a", NC=00000001')
     assert auth == ('digest', DigestAuthParams(realm='a', nc='00000001'))
 
 
-def test_digest_quoted_values():
+def test_authorization_digest_quoted_values():
     # Neither the commas nor the equal signs are separators in quotes.
     auth = Authorization.from_string(
         'Digest uri="/?a=b, nonce=c", realm="", nonce="abc==",opaque=xyz==')
@@ -101,6 +101,6 @@ def test_digest_quoted_values():
     )
 
 
-def test_malformed_digest():
+def test_authorization_digest_malformed():
     for value in ('Digest', 'Digest foo', 'Digest ,,=', 'Digest realm="a'):
         assert Authorization.from_string(value).scheme == 'digest'

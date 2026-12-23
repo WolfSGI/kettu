@@ -108,6 +108,10 @@
 - `parse_http_datetime()`: the dates without timezone, like the ones in the
   asctime format, are in UTC. They could not be compared to other dates.
 - `serialize_http_datetime()`: the result depended on the locale.
+- `parse_wsgi_path()`: two leading slashes were kept. Redirecting to such a
+  path would lead to another host.
+- `Accept`, `MediaType`, `Languages`, `Language`: the casters rejected their
+  own instances.
 - `encode_uri()`: what was already encoded was encoded twice.
 - `MediaType.as_header()`: the quality given to the constructor was missing.
 - `Cookies.from_string()`: the annotation did not match the returned type.

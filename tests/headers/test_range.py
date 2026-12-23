@@ -68,7 +68,7 @@ def test_ranges_resolve():
     ('bytes=0-1,', 'Range is malformed.'),
     ('bytes=' + '9' * 5000 + '-', 'Range is malformed.'),
 ])
-def test_malformed_range(header, message):
+def test_range_malformed(header, message):
     with pytest.raises(ParsingException) as exc:
         Ranges.from_string(header)
     assert str(exc.value) == message
@@ -85,7 +85,7 @@ def test_malformed_range(header, message):
     ('bytes=0-1,100-', ((0, 1),)),
 ])
 @pytest.mark.parametrize('merge', [True, False])
-def test_resolve_offsets(header, values, merge):
+def test_range_resolve_offsets(header, values, merge):
     resolved = Ranges.from_string(header).resolve(100, merge=merge)
     assert resolved.values == values
 
@@ -97,12 +97,12 @@ def test_resolve_offsets(header, values, merge):
     ('bytes=-5', 0),
 ])
 @pytest.mark.parametrize('merge', [True, False])
-def test_not_satisfiable(header, size, merge):
+def test_range_not_satisfiable(header, size, merge):
     with pytest.raises(RangeNotSatisfiable) as exc:
         Ranges.from_string(header).resolve(size, merge=merge)
     assert exc.value.size == size
 
 
-def test_not_satisfiable_is_not_a_parsing_error():
+def test_range_not_satisfiable_is_not_a_parsing_error():
     # It would be translated into a 400 response instead of a 416.
     assert not issubclass(RangeNotSatisfiable, ValueError)

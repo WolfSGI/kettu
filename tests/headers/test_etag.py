@@ -1,4 +1,5 @@
 import pytest
+from kettu.exceptions import ParsingException
 from kettu.headers import ETag, ETags
 
 
@@ -16,7 +17,7 @@ def test_etag():
     assert e.as_header() == 'W/"0815"'
 
 
-def test_if_match():
+def test_etags_if_match():
     im = ETags.from_string('"33a64df551425fcc55e4d42a148795d9f25f89d4"')
     assert len(im) == 1
     assert im == {ETag("33a64df551425fcc55e4d42a148795d9f25f89d4")}
@@ -84,8 +85,9 @@ def test_etags_with_commas():
     assert ETags.from_string(etags.as_header()) == etags
 
     for value in ('', '  ', ',,'):
-        with pytest.raises(ValueError):
+        with pytest.raises(ParsingException) as exc:
             ETags.from_string(value)
+        assert str(exc.value) == 'At least one etag is expected.'
 
 
 def test_etags_match():
@@ -102,3 +104,8 @@ def test_etags_wildcard():
     assert etags.match(ETag('a'))
     assert etags.match(ETag('a', weak=True))
     assert etags.as_header() == '*'
+
+
+def test_etags_caster():
+    assert ETags.caster('W/"a"') == 'W/"a"'
+    assert ETags.caster(ETags([ETag('a')])) == '"a"'

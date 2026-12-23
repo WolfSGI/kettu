@@ -21,6 +21,7 @@ dependencies = [
 test = [
     "pytest",
     "pyhamcrest",
+    "pytest-cov",
     "webtest",
 ]
 
@@ -31,3 +32,11 @@ namespaces = false
 
 [tool.setuptools.package-data]
 kettu = ["py.typed"]
+
+[tool.coverage.run]
+source = ["kettu"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true

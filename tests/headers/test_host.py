@@ -1,3 +1,5 @@
+import pytest
+from kettu.exceptions import ParsingException
 from kettu.headers.utils import parse_host
 
 
@@ -10,7 +12,7 @@ def test_host():
     assert (hostname, port) == ("test.google.com", 443)
 
 
-def test_ipv4_host():
+def test_host_ipv4():
     hostname, port = parse_host('127.0.0.1')
     assert (hostname, port) == ("127.0.0.1", None)
     hostname, port = parse_host('192.168.1.99:80')
@@ -19,10 +21,24 @@ def test_ipv4_host():
     assert (hostname, port) == ("10.0.0.5", 443)
 
 
-def test_ipv6_host():
+def test_host_ipv6():
     hostname, port = parse_host('[fe80::ca1f:eaff:fe69:2501]')
     assert (hostname, port) == ("[fe80::ca1f:eaff:fe69:2501]", None)
     hostname, port = parse_host('[2a01:8790:16d:0:218:de87:164:8745]:80')
     assert (hostname, port) == ("[2a01:8790:16d:0:218:de87:164:8745]", 80)
     hostname, port = parse_host('[::1]:5555')
     assert (hostname, port) == ("[::1]", 5555)
+
+
+def test_host_empty_port():
+    # The port is optional, even after the colon.
+    assert parse_host('example.com:') == ('example.com', None)
+    assert parse_host('[::1]:') == ('[::1]', None)
+
+
+@pytest.mark.parametrize('value', [
+    'a:abc', 'a:+80', '[::1]:abc', 'a:' + '9' * 5000])
+def test_host_malformed_port(value):
+    with pytest.raises(ParsingException) as exc:
+        parse_host(value)
+    assert str(exc.value) == 'Port is malformed.'

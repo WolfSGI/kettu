@@ -47,20 +47,20 @@ def test_content_type_as_string():
     ('trailing\\', r'a/b;x="trailing\\"'),
     ('two\nlines', 'a/b;x="two%0D%0Alines"'),
 ])
-def test_parameters_roundtrip(value, header):
+def test_content_type_parameters_roundtrip(value, header):
     ct = ContentType('a/b', {'x': value})
     assert ct.as_header() == header
     assert ContentType.from_string(header).options == {'x': value}
 
 
-def test_no_header_injection():
+def test_content_type_header_injection():
     ct = ContentType.from_string('a/b; x="1%0D%0ASet-Cookie: a=b"')
     header = ct.as_header()
     assert '\r' not in header
     assert '\n' not in header
 
 
-def test_equality():
+def test_content_type_equality():
     ct = ContentType.from_string('text/html; charset=utf-8')
     assert ct == ContentType.from_string('text/html;charset="utf-8"')
     assert ct != ContentType.from_string('text/html; charset=latin-1')
@@ -70,3 +70,8 @@ def test_equality():
     assert ct == 'text/html'
     assert ct != 'text/plain'
     assert ct != 3
+
+
+def test_content_type_caster():
+    assert ContentType.caster('A/B; c="d"') == 'a/b;c=d'
+    assert ContentType.caster(ContentType('a/b', {'c': 'd'})) == 'a/b;c=d'

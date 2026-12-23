@@ -10,7 +10,7 @@ def test_query():
     assert len(q) == 0
 
 
-def test_default():
+def test_query_default():
     q = Query.from_string('')
     assert q.get('whatever', 1) == 1
     assert q.get('whatever', default=1) == 1
@@ -22,7 +22,7 @@ def test_default():
     assert q.get('page', default=2) == '1'
 
 
-def test_float_should_cast_to_float():
+def test_query_as_float():
     request = Request.blank('/?key=1', method='GET')
     query = Query.from_string(request.environ['QUERY_STRING'])
     assert query.as_float('key') == 1.0
@@ -50,7 +50,7 @@ def test_float_should_cast_to_float():
         query.as_int('key')
 
 
-def test_bool_should_cast_to_boolean():
+def test_query_as_bool():
     for value in Query.TRUE_STRINGS:
         request = Request.blank(f'/?key={value}', method='GET')
         query = Query.from_string(request.environ['QUERY_STRING'])
@@ -73,7 +73,7 @@ def test_bool_should_cast_to_boolean():
     assert str(exc.value) == "Query parameter 'key' is not a boolean."
 
 
-def test_int_should_cast_to_int():
+def test_query_as_int():
     request = Request.blank('/?key=1', method='GET')
     query = Query.from_string(request.environ['QUERY_STRING'])
     assert query.as_int('key') == 1
@@ -97,16 +97,16 @@ def test_int_should_cast_to_int():
         query.as_int('key')
 
 
-def test_lenient_parsing():
+def test_query_lenient_parsing():
     assert Query.from_string('flag') == {'flag': ('',)}
     assert Query.from_string('a=1&debug') == {'a': ('1',), 'debug': ('',)}
     assert Query.from_string('a=1&') == {'a': ('1',)}
     assert Query.from_string('&&') == {}
 
 
-def test_strict_parsing():
+def test_query_strict_parsing():
     assert Query.from_string('a=1', strict_parsing=True) == {'a': ('1',)}
-    with pytest.raises(ValueError):
+    with pytest.raises(ParsingException):
         Query.from_string('flag', strict_parsing=True)
 
 
@@ -117,7 +117,7 @@ def test_strict_parsing():
     ('as_bool', 'no', False),
     ('as_bool', 'null', None),
 ])
-def test_cast(method, value, expected):
+def test_query_cast(method, value, expected):
     query = Query.from_string(f'a={value}&a=other')
     assert getattr(query, method)('a') == expected
     assert getattr(query, method)('a', default='unused') == expected
@@ -128,7 +128,7 @@ def test_cast(method, value, expected):
     ('as_float', "Query parameter 'a' is not a number."),
     ('as_bool', "Query parameter 'a' is not a boolean."),
 ])
-def test_malformed_cast(method, message):
+def test_query_cast_malformed(method, message):
     query = Query.from_string('a=<script>')
     # The default is for the missing parameters only.
     for options in ({}, {'default': 1}):
@@ -138,7 +138,7 @@ def test_malformed_cast(method, message):
 
 
 @pytest.mark.parametrize('method', ['as_int', 'as_float', 'as_bool'])
-def test_missing_cast(method):
+def test_query_cast_missing(method):
     cast = getattr(Query.from_string('b=1'), method)
     with pytest.raises(KeyError):
         cast('a')
@@ -146,9 +146,14 @@ def test_missing_cast(method):
     assert cast('a', default=None) is None
 
 
-def test_flags():
+def test_query_flags():
     query = Query.from_string('flag&empty=&off=0')
     assert query.as_bool('flag') is True
     assert query.as_bool('empty') is True
     assert query.as_bool('off') is False
     assert query.as_bool('absent', default=False) is False
+
+
+def test_query_too_many_fields():
+    with pytest.raises(ParsingException):
+        Query.from_string('a=1&b=2', max_num_fields=1)

@@ -124,7 +124,9 @@ class MediaType(ContentType):
         return header
 
     @classmethod
-    def caster(cls, value: str):
+    def caster(cls, value: "str | MediaType"):
+        if isinstance(value, MediaType):
+            return value.as_header()
         return cls.from_string(value).as_header()
 
     def __lt__(self, other: Any) -> bool:
@@ -164,7 +166,9 @@ class Accept(tuple[MediaType, ...]):
         return cls(medias)
 
     @classmethod
-    def caster(cls, value: str):
+    def caster(cls, value: "str | Accept"):
+        if isinstance(value, Accept):
+            return value.as_header()
         return cls.from_string(value).as_header()
 
     def _range_for(self, candidate: str | MediaType) -> MediaType | None:

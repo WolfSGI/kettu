@@ -108,7 +108,9 @@ class Language:
         return f"{str(self)};q={self.quality}"
 
     @classmethod
-    def caster(cls, value: str):
+    def caster(cls, value: "str | Language"):
+        if isinstance(value, Language):
+            return value.as_header()
         return cls.from_string(value).as_header()
 
     def __lt__(self, other: Any) -> bool:
@@ -199,7 +201,9 @@ class Languages(tuple[Language, ...]):
         return cls(langs)
 
     @classmethod
-    def caster(cls, value: str):
+    def caster(cls, value: "str | Languages"):
+        if isinstance(value, Languages):
+            return value.as_header()
         return cls.from_string(value).as_header()
 
     def _range_for(

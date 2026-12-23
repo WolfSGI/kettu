@@ -1,4 +1,5 @@
 import pytest
+from kettu.exceptions import ParsingException
 from kettu.headers import Accept, ContentType, MediaType
 
 
@@ -29,7 +30,7 @@ def test_accept():
     ('1', 1.0), ('1.', 1.0), ('1.0', 1.0), ('1.000', 1.0),
 ])
 @pytest.mark.parametrize('param', ['q', 'Q'])
-def test_valid_weights(param, weight, quality):
+def test_accept_valid_weights(param, weight, quality):
     parsed = Accept.from_string(f'text/html;{param}={weight}')
     assert parsed[0].quality == quality
 
@@ -37,12 +38,12 @@ def test_valid_weights(param, weight, quality):
 @pytest.mark.parametrize('weight', [
     '.5', '2', '1.1', '1.001', '0.1234', '1.0000', '-1', '01', 'abc',
 ])
-def test_invalid_weights(weight):
+def test_accept_invalid_weights(weight):
     with pytest.raises(ValueError):
         Accept.from_string(f'text/html;q={weight}')
 
 
-def test_null_weight_is_an_exclusion():
+def test_accept_null_weight_is_an_exclusion():
     accept = Accept.from_string('application/json;q=0, text/html;q=1')
     assert accept == ('text/html', 'application/json')
     assert accept.quality_of('application/json') == 0
@@ -58,7 +59,7 @@ def test_null_weight_is_an_exclusion():
     assert accept.negotiate(('text/html',)) is None
 
 
-def test_most_specific_range_takes_precedence():
+def test_accept_most_specific_range_takes_precedence():
     accept = Accept.from_string('text/html;q=0.1, text/*;q=0.5, */*')
     assert accept.quality_of('text/html') == 0.1
     assert accept.quality_of('text/plain') == 0.5
@@ -71,7 +72,7 @@ def test_most_specific_range_takes_precedence():
     assert accept.negotiate(('text/plain', 'text/html')) == 'text/html'
 
 
-def test_supported_order_settles_ties():
+def test_accept_supported_order_settles_ties():
     accept = Accept.from_string('*/*')
     assert accept.negotiate(('text/plain', 'text/html')) == 'text/plain'
     assert accept.negotiate(()) is None
@@ -105,7 +106,7 @@ def test_mediatype_quality():
     assert media == MediaType.from_string('text/html;level=1')
 
 
-def test_main_type_is_not_a_pattern():
+def test_accept_main_type_is_not_a_pattern():
     for value in ('te*/*', 't?xt/*', '[t]ext/*', 'tex/*'):
         accept = Accept.from_string(value)
         assert accept.negotiate(('text/html',)) is None
@@ -114,7 +115,7 @@ def test_main_type_is_not_a_pattern():
     assert not Accept.from_string('text/*').negotiate(('textual/html',))
 
 
-def test_commas_in_quotes():
+def test_accept_commas_in_quotes():
     accept = Accept.from_string(r'a/b;x="1,2";q=0.5 ,, c/d;y="\",", e/f')
     assert accept == ('c/d', 'e/f', 'a/b')
     assert accept[0].options == {'y': '",'}
@@ -123,3 +124,44 @@ def test_commas_in_quotes():
 
     # The quoted string is not terminated.
     assert Accept.from_string('a/b, c/d;x="1, e/f') == ('a/b', 'c/d')
+
+
+@pytest.mark.parametrize('value, header', [
+    ('*', '*/*'),
+    ('text', 'text/*'),
+    ('text/', 'text/*'),
+])
+def test_mediatype_abbreviated(value, header):
+    assert MediaType.from_string(value).as_header() == header
+    assert Accept.from_string(value).negotiate(('text/html',)) == 'text/html'
+
+
+def test_accept_negotiation_with_instances():
+    html = MediaType('text', 'html', {'level': '1'})
+    json = ContentType('application/json', {'charset': 'utf-8'})
+    # The candidate itself is returned, with its options.
+    accept = Accept.from_string('text/html;q=0.5, application/*')
+    assert accept.negotiate((html, json)) is json
+    assert accept.negotiate((html,)) is html
+
+
+@pytest.mark.parametrize('value, message', [
+    ('', 'At least one media type is expected.'),
+    (' , ', 'At least one media type is expected.'),
+    ('*/html', 'Media type is malformed.'),
+    ('a/b;q=2', 'Media type quality is malformed.'),
+])
+def test_accept_malformed(value, message):
+    with pytest.raises(ParsingException) as exc:
+        Accept.from_string(value)
+    assert str(exc.value) == message
+
+
+def test_mediatype_caster():
+    assert MediaType.caster('A/B; q=0.5') == 'a/b;q=0.5'
+    assert MediaType.caster(MediaType('a', 'b', {}, 0.5)) == 'a/b;q=0.5'
+
+
+def test_accept_caster():
+    assert Accept.caster('a/b;q=0.5, C/D') == 'c/d,a/b;q=0.5'
+    assert Accept.caster(Accept.from_string('a/b, c/d')) == 'a/b,c/d'
