@@ -138,3 +138,7 @@ def test_single_link():
 def test_unknown_crossorigin():
     with pytest.raises(ValueError):
         Link('/a', 'b', crossorigin='foo').as_header()
+
+
+def test_lone_percent():
+    assert Link('/100%', 'next').as_header() == '</100%25>; rel=next'

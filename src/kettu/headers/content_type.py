@@ -1,10 +1,10 @@
-from fnmatch import fnmatch
 from typing import Mapping, Any, Sequence
 from frozendict import frozendict
 from kettu.exceptions import ParsingException
 from kettu.headers.constants import WEIGHT, Specificity
 from kettu.types import MIMEType
-from kettu.headers.utils import parse_header, quote_parameter
+from kettu.headers.utils import (
+    parse_header, quote_parameter, split_header)
 
 
 class ContentType:
@@ -60,7 +60,7 @@ class ContentType:
 
 class MediaType(ContentType):
     __slots__ = (
-        "options", "specificity", "maintype", "subtype", "quality")
+        "specificity", "maintype", "subtype", "quality")
 
     maintype: str
     subtype: str
@@ -102,9 +102,8 @@ class MediaType(ContentType):
             maintype = mimetype
             subtype = "*"
 
-        params = frozendict(params)
-        if 'q' in params:
-            q = params['q']
+        q = params.pop('q', None)
+        if q is not None:
             if not WEIGHT.match(q):
                 raise ParsingException("Media type quality is malformed.")
             quality = float(q)
@@ -113,9 +112,16 @@ class MediaType(ContentType):
         return cls(
             maintype=maintype,
             subtype=subtype,
-            options=params,
+            options=frozendict(params),
             quality=quality
         )
+
+    def as_header(self) -> str:
+        header = super().as_header()
+        if self.quality != 1:
+            # Up to 3 decimals, without the trailing zeros.
+            header += f";q={round(self.quality, 3):g}"
+        return header
 
     @classmethod
     def caster(cls, value: str):
@@ -134,7 +140,7 @@ class MediaType(ContentType):
         if self.specificity == Specificity.NONSPECIFIC:
             return True
         if self.specificity == Specificity.PARTIALLY_SPECIFIC:
-            return fnmatch(other, self.mimetype)
+            return other.partition('/')[0] == self.maintype
         return self.mimetype == other
 
 
@@ -151,8 +157,7 @@ class Accept(tuple[MediaType, ...]):
     @classmethod
     def from_string(cls, header: str):
         medias = [
-            MediaType.from_string(value)
-            for value in header.split(',') if value.strip()
+            MediaType.from_string(value) for value in split_header(header)
         ]
         if not medias:
             raise ParsingException("At least one media type is expected.")

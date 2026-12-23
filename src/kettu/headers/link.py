@@ -2,11 +2,11 @@ import re
 from urllib.parse import quote, unquote_to_bytes
 from collections.abc import Iterator, Sequence
 from kettu.exceptions import ParsingException
-from kettu.headers.utils import quote_parameter, quote_string, unescape
+from kettu.headers.utils import (
+    quote_parameter, quote_string, quote_uri, unescape)
 
 
-# The reserved characters are kept, so are the existing percent-encodings.
-_safe_uri_chars = "%:/?#[]@!$&'()*+,;="
+_safe_uri_chars = ":/?#[]@!$&'()*+,;="
 
 _link = re.compile(
     r'\s*<([^<>]*)>\s*((?:;(?:[^",;]|"(?:[^"\\]|\\.)*")*)*)')
@@ -156,9 +156,9 @@ class Link:
         return cls.from_params(*links[0])
 
     def as_header(self) -> str:
-        header = '<' + quote(self.target, safe=_safe_uri_chars) + '>'
+        header = '<' + quote_uri(self.target, safe=_safe_uri_chars) + '>'
         if '//' in self.rel:
-            rel = quote(self.rel, safe=_safe_uri_chars + ' ')
+            rel = quote_uri(self.rel, safe=_safe_uri_chars + ' ')
         else:
             rel = self.rel
         header += '; rel=' + quote_parameter(rel)
@@ -182,7 +182,7 @@ class Link:
 
         if self.anchor is not None:
             header += '; anchor=' + quote_string(
-                quote(self.anchor, safe=_safe_uri_chars))
+                quote_uri(self.anchor, safe=_safe_uri_chars))
 
         if self.crossorigin is not None:
             crossorigin = self.crossorigin.lower()

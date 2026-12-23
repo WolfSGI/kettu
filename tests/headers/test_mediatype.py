@@ -87,3 +87,39 @@ def test_mediatype_equality():
     assert html == 'text/html'
     assert html != 'image/png'
     assert (html == 3) is False
+
+
+def test_mediatype_quality():
+    media = MediaType('text', 'html', {'level': '1'}, 0.5)
+    assert media.as_header() == 'text/html;level=1;q=0.5'
+    assert MediaType('text', 'html', {}).as_header() == 'text/html'
+    assert MediaType('text', 'html', {}, 0).as_header() == 'text/html;q=0'
+    assert MediaType('text', 'html', {}, 0.001).as_header() == (
+        'text/html;q=0.001')
+
+    # The quality is not an option of the media type.
+    media = MediaType.from_string('text/html;q=0.250;level=1')
+    assert media.options == {'level': '1'}
+    assert media.quality == 0.25
+    assert media.as_header() == 'text/html;level=1;q=0.25'
+    assert media == MediaType.from_string('text/html;level=1')
+
+
+def test_main_type_is_not_a_pattern():
+    for value in ('te*/*', 't?xt/*', '[t]ext/*', 'tex/*'):
+        accept = Accept.from_string(value)
+        assert accept.negotiate(('text/html',)) is None
+    assert Accept.from_string('text/*').negotiate(('text/html',))
+    assert Accept.from_string('text').negotiate(('text/html',))
+    assert not Accept.from_string('text/*').negotiate(('textual/html',))
+
+
+def test_commas_in_quotes():
+    accept = Accept.from_string(r'a/b;x="1,2";q=0.5 ,, c/d;y="\",", e/f')
+    assert accept == ('c/d', 'e/f', 'a/b')
+    assert accept[0].options == {'y': '",'}
+    assert accept[2].options == {'x': '1,2'}
+    assert Accept.from_string(accept.as_header()) == accept
+
+    # The quoted string is not terminated.
+    assert Accept.from_string('a/b, c/d;x="1, e/f') == ('a/b', 'c/d')

@@ -1,5 +1,5 @@
 import re
-from typing import NamedTuple, ClassVar
+from typing import NamedTuple
 
 
 # The value is either a quoted string or anything up to the next comma.

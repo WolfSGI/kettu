@@ -20,6 +20,8 @@
   `ValueError`. Cookies and links are checked by `items()`.
 - Header values must be strings: anything else raises a `TypeError`.
 - `UNSET` is evaluated as false.
+- `ResponseHeaders.add()` replaces the headers that can only have one value,
+  like `Content-Type`, instead of merging them.
 
 **Negotiation**
 
@@ -42,9 +44,15 @@
 - `bytes_multipart` is removed.
 - `Query.from_string()` is lenient by default (`strict_parsing=False`).
 - `ContentType` equality takes the options into account.
+- `MediaType`: the quality is not part of `options` anymore.
+- `REDIRECT_STATUSES` does not contain 304 anymore. `EMPTY_STATUSES` contains
+  103 and 205.
 - `ContentType.as_header()` quotes the parameters that require it.
 - `Link.from_string()` requires the target to be between angle brackets.
 - `CORSPolicy` rejects `credentials=True` with the `*` origin.
+- `Language.language` is a `LanguageTag` instead of a `langcodes.Language`.
+- `BodyT` moved from `kettu.response` to `kettu.types`. The type variable `F`
+  is removed.
 - `orjson` is not a dependency anymore.
 
 ### Added
@@ -57,11 +65,20 @@
 - `ETag.compare(..., weak=True)`: weak comparison, for `If-None-Match`.
 - `ETags.match()`, with support for the `*` wildcard.
 - `Multipart.close()`: raise `ParsingException` if the body is truncated.
+- `kettu.request`: `RequestHeaders` parses the headers of a request. A
+  framework only has to implement `get_raw()`, according to its transport.
+  `merge_headers()` merges the headers received several times.
+- `HTTPError` accepts `headers`, for the statuses that need some.
+- `ResponseHeaders.copy()`, and support for cookies and links in `update()`.
+- The `expires` and `last_modified` properties accept strings.
+- `py.typed`: the type checkers can use the annotations.
 - `RangeNotSatisfiable`, with the `size` needed by a 416 response.
 - `ResponseHeaders` can be created from any mapping or iterable of pairs.
 
 ### Fixed
 
+- `Accept-Language`: every language sent by the clients was kept in memory
+  forever. This could be used to exhaust the memory of the server.
 - `Accept`, `Accept-Language`: `q=1` and `q=0` were rejected.
 - `Accept`, `Accept-Language`: a type or a language excluded with `q=0` could
   still be selected through a wildcard. The most specific range now sets the
@@ -83,6 +100,14 @@
 - `ResponseHeaders`: `values()` failed with cookies, `clear()` kept the
   cookies and the links, and setting a missing property to `None` failed.
 - `CORSPolicy.preflight()`: `max_age` and `credentials` were missing.
+- `Accept`: `te*/*` matched `text/html`, and the commas in quoted parameters
+  split the value.
+- `parse_http_datetime()`: the dates without timezone, like the ones in the
+  asctime format, are in UTC. They could not be compared to other dates.
+- `serialize_http_datetime()`: the result depended on the locale.
+- `encode_uri()`: what was already encoded was encoded twice.
+- `MediaType.as_header()`: the quality given to the constructor was missing.
+- `Cookies.from_string()`: the annotation did not match the returned type.
 - `parse_host()`: an empty port (`example.com:`) is supported.
 - Packaging: the subpackages are declared.
 
@@ -92,7 +117,8 @@
    This covers `ParsingException`.
 2. Translate `RangeNotSatisfiable` into a 416 response, with
    `Content-Range: bytes */{size}`.
-3. Call `Multipart.close()` after the last `feed_data()`.
-4. Pass `list(headers.items())` to `start_response`.
-5. Handle the `None` returned by `negotiate()`: a 406 response for `Accept`,
+3. Pass the `headers` of `HTTPError` to the response.
+4. Call `Multipart.close()` after the last `feed_data()`.
+5. Pass `list(headers.items())` to `start_response`.
+6. Handle the `None` returned by `negotiate()`: a 406 response for `Accept`,
    preferably a default language for `Accept-Language`.

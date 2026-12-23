@@ -1,14 +1,69 @@
-from typing import Any, Union, Sequence
-from langcodes import Language as LangCode
+from functools import lru_cache
+from typing import Any, NamedTuple, Union, Sequence
+from langcodes.data_dicts import (
+    LANGUAGE_REPLACEMENTS, LIKELY_SUBTAGS, TERRITORY_REPLACEMENTS)
+from langcodes.tag_parser import normalize_characters, parse_tag
 from kettu.exceptions import ParsingException
 from kettu.headers.constants import WEIGHT_PARAM, Specificity
+
+
+class LanguageTag(NamedTuple):
+    language: str | None = None
+    script: str | None = None
+    territory: str | None = None
+    others: tuple[str, ...] = ()
+
+    @property
+    def likely_script(self) -> str | None:
+        """The script, deduced from the rest of the tag if it is missing."""
+        if self.script is not None:
+            return self.script
+        for key in (f"{self.language}-{self.territory}", self.language):
+            if (likely := LIKELY_SUBTAGS.get(key)) is not None:
+                return likely.split('-')[1]
+        return None
+
+    def to_tag(self) -> str:
+        subtags = (
+            self.language or 'und', self.script, self.territory, *self.others)
+        return '-'.join(subtag for subtag in subtags if subtag is not None)
+
+
+@lru_cache(maxsize=1024)
+def parse_language_tag(value: str) -> LanguageTag:
+    """Parse and normalize a BCP 47 language tag.
+
+    `langcodes.Language.get` must not be used on what a client sends: it
+    keeps every value it is given in caches that are never emptied.
+    """
+    # Some replacements apply to a whole tag: 'zh-min-nan' gives 'nan'.
+    value = LANGUAGE_REPLACEMENTS.get(normalize_characters(value), value)
+    found = {}
+    others = []
+    for kind, subtag in parse_tag(value):
+        if kind == 'language':
+            # The replacement can hold a script: 'sh' gives 'sr-Latn'.
+            subtag = LANGUAGE_REPLACEMENTS.get(subtag.lower(), subtag)
+            found.update(parse_tag(subtag))
+        elif kind == 'territory':
+            found[kind] = TERRITORY_REPLACEMENTS.get(subtag.lower(), subtag)
+        elif kind == 'script':
+            found[kind] = subtag
+        elif kind == 'grandfathered':
+            found['language'] = subtag
+        else:
+            others.append(subtag)
+
+    if found.get('language') == 'und':
+        found['language'] = None
+    return LanguageTag(**found, others=tuple(others))
 
 
 class Language:
     __slots__ = ("language", "quality", "specificity")
 
     quality: float
-    language: LangCode | None
+    language: LanguageTag | None
     specificity: Specificity
 
     def __init__(
@@ -18,7 +73,7 @@ class Language:
     ):
         self.quality = quality
         if locale != "*":
-            self.language = LangCode.get(locale)
+            self.language = parse_language_tag(locale)
             self.specificity = (
                 Specificity.SPECIFIC if (
                     self.language.territory or self.language.script
@@ -45,7 +100,7 @@ class Language:
             raise ParsingException("Language tag is malformed.") from exc
 
     def __str__(self):
-        if not self.language:
+        if self.language is None:
             return "*"
         return self.language.to_tag()
 
@@ -91,10 +146,10 @@ class Language:
         """
         if self.language is None or other.language is None:
             return False
-        mine, theirs = self.language.maximize(), other.language.maximize()
+        mine, theirs = self.language, other.language
         return (
             mine.language == theirs.language and
-            mine.script == theirs.script
+            mine.likely_script == theirs.likely_script
         )
 
     def match_level(self, other: Union[str, 'Language']) -> int:

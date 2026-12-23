@@ -1,14 +1,9 @@
 import re
-from typing import TypeVar
-from collections.abc import (
-    Mapping, Iterable, Iterator, Callable, MutableMapping)
+from collections.abc import Mapping, MutableMapping
+from kettu.constants import SINGLE_VALUE_HEADERS
 from kettu.headers import Cookies, ContentType, ETag, Links
-from kettu.headers.utils import serialize_http_datetime
-
-
-BodyT = str | bytes | Iterator[bytes]
-HeadersT = Mapping[str, str] | Iterable[tuple[str, str]]
-F = TypeVar("F", bound=Callable)
+from kettu.headers.utils import cast_http_datetime
+from kettu.types import HeadersT
 
 
 class Unset:
@@ -71,7 +66,7 @@ class ResponseHeaders(MutableMapping[str, str]):
     _headers: MutableMapping
 
     last_modified = header_property(
-        'Last-Modified', caster=serialize_http_datetime
+        'Last-Modified', caster=cast_http_datetime
     )
 
     accept_ranges = header_property(
@@ -87,7 +82,7 @@ class ResponseHeaders(MutableMapping[str, str]):
     )
 
     expires = header_property(
-        'Expires', caster=serialize_http_datetime
+        'Expires', caster=cast_http_datetime
     )
 
     location = header_property(
@@ -106,14 +101,8 @@ class ResponseHeaders(MutableMapping[str, str]):
         inst._headers = {}
         if data is None:
             return inst
-        if isinstance(data, ResponseHeaders):
-            # Not an instance of cls: this is a copy.
-            inst._headers.update(data._headers)
-            inst.cookies.update(data.cookies)
-            inst.links.extend(data.links)
-        elif isinstance(data, Mapping):
-            for key, value in data.items():
-                inst[key] = value
+        if isinstance(data, Mapping):
+            inst.update(data)
         else:
             for key, value in data:
                 inst.add(key, value)
@@ -189,8 +178,29 @@ class ResponseHeaders(MutableMapping[str, str]):
         self._cookies = None
         self._links = None
 
+    def update(self, other: HeadersT = (), /, **kwargs: str):
+        """The cookies are merged by name, the links are replaced."""
+        if isinstance(other, ResponseHeaders):
+            self._headers.update(other._headers)
+            if other._cookies:
+                self.cookies.update(other._cookies)
+            if other._links:
+                self._links = Links(other._links)
+            other = ()
+        super().update(other, **kwargs)
+
+    def copy(self) -> 'ResponseHeaders':
+        """The copy can be modified without altering the original."""
+        inst = self.__class__()
+        inst.update(self)
+        return inst
+
+    __copy__ = copy
+
     def add(self, name: str, value: str, merge: bool = True):
-        if name in self and merge:
+        """Merge the value with the existing one, if the header allows it."""
+        if merge and name in self and (
+                name.title() not in SINGLE_VALUE_HEADERS):
             self[name] += ", " + value
         else:
             self[name] = value

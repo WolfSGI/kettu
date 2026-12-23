@@ -13,7 +13,7 @@ classifiers = ["License :: OSI Approved :: MIT License"]
 dependencies = [
   "biscuits >= 0.3.0",
   "frozendict",
-  "langcodes",
+  "langcodes >= 3.5, < 4",
   "multifruits >= 0.1.5",
 ]
 
@@ -28,3 +28,6 @@ test = [
 where = ["src"]
 include = ["kettu*"]
 namespaces = false
+
+[tool.setuptools.package-data]
+kettu = ["py.typed"]

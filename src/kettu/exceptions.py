@@ -1,5 +1,5 @@
 from http import HTTPStatus
-from kettu.types import HTTPCode
+from kettu.types import HTTPCode, HeadersT
 
 
 class ParsingException(ValueError):
@@ -18,7 +18,17 @@ class RangeNotSatisfiable(ValueError):
 
 
 class HTTPError(Exception):
-    def __init__(self, status: HTTPCode, body: str | bytes | None = None):
+    """Error meant to become a response.
+
+    Some statuses need headers: Allow for a 405, WWW-Authenticate for a 401,
+    Content-Range for a 416...
+    """
+    def __init__(
+            self,
+            status: HTTPCode,
+            body: str | bytes | None = None,
+            headers: HeadersT | None = None
+    ):
         self.status = HTTPStatus(status)
         body = self.status.description if body is None else body
         if isinstance(body, str):
@@ -26,3 +36,4 @@ class HTTPError(Exception):
         elif not isinstance(body, bytes):
             raise ValueError("Body must be string or bytes.")
         self.body: bytes = body
+        self.headers: HeadersT | None = headers

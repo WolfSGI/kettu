@@ -9,7 +9,8 @@ class Cookies(dict[str, Cookie]):
         self[name] = Cookie(name, *args, **kwargs)
 
     @staticmethod
-    def from_string(value: str) -> "Cookies":
+    def from_string(value: str) -> dict[str, str]:
+        """Parse a Cookie header, which only holds names and values."""
         return parse(value)
 
     def as_headers(self) -> Iterator[str]:

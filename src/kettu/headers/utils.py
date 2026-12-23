@@ -3,7 +3,7 @@ from urllib.request import parse_http_list
 from urllib.parse import quote, urlsplit, urlunsplit
 from pathlib import PurePosixPath
 from datetime import datetime, timezone
-from email.utils import parsedate_to_datetime
+from email.utils import format_datetime, parsedate_to_datetime
 from kettu.exceptions import ParsingException
 
 
@@ -14,7 +14,11 @@ _quoted = r'"((?:[^"\\]|\\.)*)"'
 _param = re.compile(rf";\s*{_token}=(?:{_token}|{_quoted})", re.ASCII)
 _is_token = re.compile(_token, re.ASCII).fullmatch
 _escaped = re.compile(r'\\(["\\])')
+# An unterminated quoted string goes up to the end of the value.
+_list_item = re.compile(
+    r'(?:[^,"]|"(?:[^"\\]|\\.?)*(?:"|\Z))+', re.DOTALL)
 _newline = re.compile(r"\r\n|\r|\n")
+_lone_percent = re.compile(r"%(?![0-9A-Fa-f]{2})")
 
 
 # Safe characters
@@ -54,19 +58,33 @@ def quote_parameter(value: str) -> str:
     return quote_string(_newline.sub("%0D%0A", value))
 
 
-def encode_uri(value: str):
+def quote_uri(value: str, safe: str) -> str:
+    """Percent-encode a value, without encoding twice what already is."""
+    return quote(_lone_percent.sub("%25", value), safe=safe + "%")
+
+
+def encode_uri(value: str) -> str:
     (scheme, netloc, path, query, fragment) = urlsplit(value)
     if path:
-        path = quote(path, safe=_safe_uri_path_chars)
+        path = quote_uri(path, safe=_safe_uri_path_chars)
     if query:
-        query = quote(query, safe=_safe_uri_query_chars)
+        query = quote_uri(query, safe=_safe_uri_query_chars)
     if fragment:
-        fragment = quote(fragment, safe=_safe_uri_fragment_chars)
+        fragment = quote_uri(fragment, safe=_safe_uri_fragment_chars)
     return urlunsplit((scheme, netloc, path, query, fragment))
 
 
 def parse_list_header(value: str) -> tuple[str]:
     return tuple((dequote(header) for header in parse_http_list(value)))
+
+
+def split_header(value: str) -> list[str]:
+    """Split a list of values, ignoring the commas in quoted strings.
+
+    Unlike `parse_list_header`, the quotes are kept.
+    """
+    items = (item.strip() for item in _list_item.findall(value))
+    return [item for item in items if item]
 
 
 def parse_header(value: str) -> tuple[str, dict[str, str]]:
@@ -87,10 +105,16 @@ def parse_header(value: str) -> tuple[str, dict[str, str]]:
 
 
 def parse_http_datetime(value: str) -> datetime:
+    """The result always has a timezone.
+    """
     try:
-        return parsedate_to_datetime(value)
+        dt = parsedate_to_datetime(value)
     except (ValueError, OverflowError) as exc:
         raise ParsingException("Date is malformed.") from exc
+    if dt.tzinfo is None:
+        # RFC 9110 § 5.6.7 : UTC is implied by the asctime format.
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
 
 
 def serialize_http_datetime(dt: datetime) -> str:
@@ -101,7 +125,14 @@ def serialize_http_datetime(dt: datetime) -> str:
         dt = dt.replace(tzinfo=timezone.utc)
     else:
         dt = dt.astimezone(timezone.utc)
-    return dt.strftime('%a, %d %b %Y %H:%M:%S GMT')
+    # Not strftime: the names would depend on the locale.
+    return format_datetime(dt, usegmt=True)
+
+
+def cast_http_datetime(value: str | datetime) -> str:
+    if isinstance(value, str):
+        value = parse_http_datetime(value)
+    return serialize_http_datetime(value)
 
 
 def parse_port(value: str) -> int | None:

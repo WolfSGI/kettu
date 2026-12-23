@@ -1,6 +1,9 @@
+import langcodes
 import pytest
+from langcodes.data_dicts import LANGUAGE_REPLACEMENTS, LIKELY_SUBTAGS
 from kettu.headers import Languages, Language
 from kettu.headers.constants import Specificity
+from kettu.headers.language import LanguageTag, parse_language_tag
 
 def test_language():
     lang = Language.from_string('en-EN;q=0.5')
@@ -197,3 +200,52 @@ def test_negotiation_strictness(header, supported, strict, lenient):
 def test_strict_is_keyword_only():
     with pytest.raises(TypeError):
         Languages.from_string('fr').negotiate(('fr',), False)
+
+
+@pytest.mark.parametrize('value, tag, normalized', [
+    ('fr', LanguageTag('fr'), 'fr'),
+    ('EN_us', LanguageTag('en', None, 'US'), 'en-US'),
+    ('zh-hant-tw', LanguageTag('zh', 'Hant', 'TW'), 'zh-Hant-TW'),
+    ('es-419', LanguageTag('es', None, '419'), 'es-419'),
+    ('en-GB-oxendict', LanguageTag('en', None, 'GB', ('oxendict',)),
+     'en-GB-oxendict'),
+    ('und-CH', LanguageTag(None, None, 'CH'), 'und-CH'),
+    # Obsolete codes.
+    ('iw', LanguageTag('he'), 'he'),
+    ('sh', LanguageTag('sr', 'Latn'), 'sr-Latn'),
+    ('zh-min-nan', LanguageTag('nan'), 'nan'),
+    ('en-UK', LanguageTag('en', None, 'GB'), 'en-GB'),
+])
+def test_parse_language_tag(value, tag, normalized):
+    assert parse_language_tag(value) == tag
+    assert tag.to_tag() == normalized
+    assert str(Language(value)) == normalized
+
+
+def test_same_results_as_langcodes():
+    """We rely on its internals: this detects any discrepancy."""
+    tags = {*LANGUAGE_REPLACEMENTS, *LIKELY_SUBTAGS}
+    for language in ('fr', 'en', 'zh', 'sr', 'uz', 'pa', 'ku', 'iw', 'sh'):
+        for script in ('', '-Latn', '-Hant', '-Cyrl'):
+            for region in ('', '-FR', '-UK', '-TW', '-RS', '-PK', '-419'):
+                tags.add(language + script + region)
+
+    for value in tags:
+        tag = parse_language_tag(value)
+        expected = langcodes.Language.get(value)
+        assert (tag.language, tag.script, tag.territory) == (
+            expected.language, expected.script, expected.territory), value
+        if tag.likely_script is not None and tag.language is not None:
+            assert tag.likely_script == expected.maximize().script, value
+
+
+def test_unknown_languages_are_not_kept_in_memory():
+    caches = (langcodes.Language._PARSE_CACHE, langcodes.Language._INSTANCES)
+    before = [len(cache) for cache in caches]
+    for i in range(2000):
+        langs = Languages.from_string(f'en-x-a{i}, fr-CA')
+        langs.negotiate(('de', 'fr-FR'), strict=False)
+    assert [len(cache) for cache in caches] == before
+
+    info = parse_language_tag.cache_info()
+    assert info.currsize <= info.maxsize

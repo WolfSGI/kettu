@@ -1,8 +1,10 @@
+import copy
 import pytest
 import hamcrest
 from datetime import datetime
 from types import MappingProxyType
 from kettu.response import ResponseHeaders, UNSET
+from kettu.exceptions import ParsingException
 from kettu.headers import ETag
 
 
@@ -334,9 +336,83 @@ def test_headers_subclass():
     headers.cookies.set('a', 'b')
     headers.links.add('/next', 'next')
 
-    copy = MyHeaders(headers)
-    assert isinstance(copy, MyHeaders)
-    assert copy == headers
+    copied = MyHeaders(headers)
+    assert isinstance(copied, MyHeaders)
+    assert copied == headers
 
-    copy.clear()
+    copied.clear()
     assert len(headers) == 3
+
+
+def test_update_with_headers():
+    headers = ResponseHeaders({'X-Header': 'a', 'X-Kept': 'b'})
+    headers.cookies.set('a', '1')
+    headers.cookies.set('b', '1')
+    headers.links.add('/old', 'next')
+
+    other = ResponseHeaders({'X-Header': 'c'})
+    other.cookies.set('b', '2')
+    headers.update(other)
+    assert list(headers.items()) == [
+        ('X-Header', 'c'), ('X-Kept', 'b'),
+        ('Set-Cookie', 'a=1; Path=/'), ('Set-Cookie', 'b=2; Path=/'),
+        ('Link', '</old>; rel=next'),
+    ]
+
+    other.links.add('/new', 'next')
+    headers.update(other)
+    assert headers['Link'] == '</new>; rel=next'
+    headers.links.add('/last', 'last')
+    assert len(other.links) == 1
+
+
+def test_update_with_other_types():
+    headers = ResponseHeaders()
+    headers.update()
+    headers.update([('X-A', 'a')])
+    headers.update({'X-B': 'b'}, expires='c')
+    assert headers == {'X-A': 'a', 'X-B': 'b', 'Expires': 'c'}
+
+
+@pytest.mark.parametrize('copier', [ResponseHeaders.copy, copy.copy])
+def test_copy(copier):
+    headers = ResponseHeaders({'X-Header': 'a'})
+    headers.cookies.set('a', 'b')
+    headers.links.add('/next', 'next')
+    copied = copier(headers)
+    assert copied == headers
+    assert copied is not headers
+
+    copied['X-Header'] = 'b'
+    copied.cookies.set('c', 'd')
+    copied.links.add('/last', 'last')
+    assert list(headers.items()) == [
+        ('X-Header', 'a'),
+        ('Set-Cookie', 'a=b; Path=/'),
+        ('Link', '</next>; rel=next'),
+    ]
+
+
+def test_single_value_headers_are_not_merged():
+    headers = ResponseHeaders([
+        ('Content-Type', 'text/html'),
+        ('content-type', 'text/plain'),
+        ('ETag', '"a"'),
+        ('ETag', '"b"'),
+        ('Vary', 'Accept'),
+        ('Vary', 'Origin'),
+    ])
+    assert headers == {
+        'Content-Type': 'text/plain',
+        'Etag': '"b"',
+        'Vary': 'Accept, Origin'
+    }
+
+
+@pytest.mark.parametrize('name', ['expires', 'last_modified'])
+def test_dates_as_strings(name):
+    headers = ResponseHeaders()
+    setattr(headers, name, 'Wed, 21 Oct 2015 09:28:00 +0200')
+    assert getattr(headers, name) == 'Wed, 21 Oct 2015 07:28:00 GMT'
+    with pytest.raises(ParsingException):
+        setattr(headers, name, 'tomorrow')
