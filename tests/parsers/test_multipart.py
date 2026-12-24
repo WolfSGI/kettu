@@ -85,7 +85,9 @@ def test_multipart_empty_file_without_name_is_discarded():
 def test_multipart_missing_content_disposition():
     with pytest.raises(ValueError) as exc:
         parse(b'X-Header: foo\r\n\r\nbar')
-    assert str(exc.value) == 'Content-Disposition is missing.'
+    assert str(exc.value) == (
+        'Multipart body is malformed: '
+        'Missing Content-Disposition segment header.')
 
 
 def test_multipart_file_without_content_type():
@@ -257,7 +259,7 @@ def test_multipart_non_text_part_without_filename():
 @pytest.mark.parametrize('chunk_size', [1, 1000])
 @pytest.mark.parametrize('body', [
     b'',
-    b'garbage',
+    b'--fo',
     b'--foo\r\nContent-Disposition: form-da',
     b'--foo\r\n' + field('a', '1'),
     b'--foo\r\n' + field('a', '1') + b'\r\n--foo\r\n',
@@ -318,11 +320,10 @@ def test_multipart_many_headers():
         parse(headers + field('a', '1'), max_text_size=500)
 
 
-@pytest.mark.parametrize('start', [b'', b'--foo\r\nX-Header: '])
-def test_multipart_unfinished_header(start):
-    # Nothing is reported by the parser: it would grow forever.
+def test_multipart_unfinished_header():
+    # The parser keeps it in memory: it would grow forever.
     parser = Multipart('multipart/form-data; boundary=foo')
-    parser.feed_data(start)
+    parser.feed_data(b'--foo\r\nX-Header: ')
     with pytest.raises(ContentTooLarge) as exc:
         for _ in range(100):
             parser.feed_data(b'x' * 1024)
@@ -367,3 +368,57 @@ def test_multipart_large_file_without_tempfiles(chunk_size):
 def test_multipart_content_too_large_is_a_parsing_exception():
     # A framework that does not handle it answers 400.
     assert issubclass(ContentTooLarge, ParsingException)
+
+
+@pytest.mark.parametrize('chunk_size', [1, 1000])
+@pytest.mark.parametrize('start', [b'preamble', b'preamble\r\n', b'\n', b'-'])
+def test_multipart_must_start_with_a_boundary(start, chunk_size):
+    # A part would be lost, if its boundary is damaged.
+    body = start + b'--foo\r\n' + field('a', '1') + b'\r\n--foo--\r\n'
+    parser = Multipart('multipart/form-data; boundary=foo')
+    with pytest.raises(ParsingException) as exc:
+        for position in range(0, len(body), chunk_size):
+            parser.feed_data(body[position:position + chunk_size])
+    assert str(exc.value) == 'Multipart body does not start with a boundary.'
+
+
+@pytest.mark.parametrize('chunk_size', [1, 1000])
+@pytest.mark.parametrize('body, expected', [
+    (b'--foo--\r\n', []),
+    (b'\r\n--foo\r\n' + field('a', '1') + b'\r\n--foo--', [('a', '1')]),
+])
+def test_multipart_accepted_starts(body, expected, chunk_size):
+    parser = Multipart('multipart/form-data; boundary=foo')
+    for position in range(0, len(body), chunk_size):
+        parser.feed_data(body[position:position + chunk_size])
+    parser.close()
+    assert parser.form == expected
+
+
+@pytest.mark.parametrize('sent, name', [
+    ('a%22b.txt', 'a"b.txt'),
+    ('100%.txt', '100%.txt'),
+    ('C:\\dir\\fox.txt', 'fox.txt'),
+])
+def test_multipart_filename_as_sent_by_the_browsers(sent, name):
+    [(_, file)] = parse(
+        f'Content-Disposition: form-data; name="a"; filename="{sent}"'
+        '\r\n\r\nfoo'.encode())
+    assert file.filename == name
+
+
+@pytest.mark.parametrize('chunk_size', [None, 1, 7])
+def test_multipart_line_break_in_a_header(chunk_size):
+    with pytest.raises(ParsingException) as exc:
+        parse(
+            b'Content-Disposition: form-data; name="a"\nX-A: b\r\n\r\nfoo',
+            chunk_size=chunk_size)
+    assert str(exc.value) == (
+        'Multipart body is malformed: Invalid line break in segment header.')
+
+
+def test_multipart_too_many_headers():
+    headers = b''.join(b'X-%d: a\r\n' % i for i in range(8))
+    with pytest.raises(ContentTooLarge) as exc:
+        parse(headers + field('a', '1'))
+    assert str(exc.value) == 'Multipart header is too large.'

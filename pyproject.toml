@@ -15,7 +15,7 @@ dependencies = [
   "biscuits >= 0.3.0",
   "constantdict >= 2025.3",
   "langcodes >= 3.5, < 4",
-  "multifruits >= 0.1.5",
+  "multipart >= 2.0",
 ]
 
 [project.optional-dependencies]

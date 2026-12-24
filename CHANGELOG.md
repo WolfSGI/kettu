@@ -61,6 +61,14 @@
 
 **Multipart**
 
+- The dependency `multifruits` is replaced by `multipart` (>= 2.0). It can't be
+  installed along with `python-multipart`, which has a module of the same name.
+- The body must start with a boundary, a part can't have more than 8 headers,
+  and its disposition must be `form-data`. An empty form is accepted.
+- `filename*` is ignored, as required by RFC 7578. The names are decoded as
+  the browsers encode them (`%22`), and a Windows path is reduced to the name.
+- The files do not have the attribute `params` anymore.
+
 - Empty fields are kept, as `(name, "")`.
 - A part is a file if it has a `filename`. Without one, a `text/*` part is a
   string, decoded with its own charset. Other types are still file objects.
