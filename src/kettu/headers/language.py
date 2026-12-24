@@ -1,12 +1,25 @@
-from functools import lru_cache
+import re
 from collections.abc import Sequence
 from typing import Any, NamedTuple, TypeVar
 from langcodes.data_dicts import (
     LANGUAGE_REPLACEMENTS, LIKELY_SUBTAGS, TERRITORY_REPLACEMENTS)
-from langcodes.tag_parser import normalize_characters, parse_tag
 from kettu.exceptions import ParsingException
 from kettu.headers.constants import WEIGHT_PARAM, Specificity
 from kettu.headers.utils import quality_suffix
+
+
+# RFC 5646 § 2.1. Each subtag is recognized by its length and its position: the
+# time is proportional to the length of the tag.
+match_language_tag = re.compile(
+    r"([a-z]{2,3})"
+    r"((?:-[a-z]{3}){0,3})"  # extended languages
+    r"(?:-([a-z]{4}))?"  # script
+    r"(?:-([a-z]{2}|[0-9]{3}))?"  # territory
+    r"((?:-(?:[a-z0-9]{5,8}|[0-9][a-z0-9]{3}))*)"  # variants
+    r"((?:-[a-wyz0-9](?:-[a-z0-9]{2,8})+)*)"  # extensions
+    r"((?:-x(?:-[a-z0-9]{1,8})+)?)"  # private use
+).fullmatch
+is_private_tag = re.compile(r"x(?:-[a-z0-9]{1,8})+").fullmatch
 
 
 class LanguageTag(NamedTuple):
@@ -31,34 +44,40 @@ class LanguageTag(NamedTuple):
         return '-'.join(subtag for subtag in subtags if subtag is not None)
 
 
-@lru_cache(maxsize=1024)
 def parse_language_tag(value: str) -> LanguageTag:
     """Parse and normalize a BCP 47 language tag.
 
-    `langcodes.Language.get` must not be used on what a client sends: it
-    keeps every value it is given in caches that are never emptied.
+    `langcodes` only gives the data. Its own parser is recursive: it fails
+    with a `RecursionError` on a tag of a few thousand characters.
     """
+    value = value.lower().replace("_", "-")
     # Some replacements apply to a whole tag: 'zh-min-nan' gives 'nan'.
-    value = LANGUAGE_REPLACEMENTS.get(normalize_characters(value), value)
-    found: dict[str, Any] = {}
-    others: list[str] = []
-    for kind, subtag in parse_tag(value):
-        if kind == 'language':
-            # The replacement can hold a script: 'sh' gives 'sr-Latn'.
-            subtag = LANGUAGE_REPLACEMENTS.get(subtag.lower(), subtag)
-            found.update(parse_tag(subtag))
-        elif kind == 'territory':
-            found[kind] = TERRITORY_REPLACEMENTS.get(subtag.lower(), subtag)
-        elif kind == 'script':
-            found[kind] = subtag
-        elif kind == 'grandfathered':
-            found['language'] = subtag
-        else:
-            others.append(subtag)
+    value = LANGUAGE_REPLACEMENTS.get(value, value).lower()
+    matched = match_language_tag(value)
+    if matched is None:
+        if is_private_tag(value):
+            return LanguageTag(value)
+        raise ValueError(f"Invalid language tag: {value!r}.")
 
-    if found.get('language') == 'und':
-        found['language'] = None
-    return LanguageTag(**found, others=tuple(others))
+    language, extended, script, territory, *others = matched.groups()
+    replacement = LANGUAGE_REPLACEMENTS.get(language)
+    if replacement is not None:
+        # 'sh' gives 'sr-Latn', and 'cnr' gives 'sr-ME'. What the tag tells
+        # explicitly takes precedence.
+        language, _, implied = replacement.lower().partition("-")
+        if len(implied) == 4:
+            script = script or implied
+        else:
+            territory = territory or implied
+    elif language == "und":
+        language = None
+    if script:
+        script = script.title()
+    if territory:
+        territory = TERRITORY_REPLACEMENTS.get(territory, territory.upper())
+    # From the first extended language to the private use, in this order.
+    return LanguageTag(language, script or None, territory or None, tuple(
+        subtags[1:] for subtags in (extended, *others) if subtags))
 
 
 class Language:

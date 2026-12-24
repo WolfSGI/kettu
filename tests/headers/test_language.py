@@ -248,9 +248,6 @@ def test_languages_unknown_are_not_kept_in_memory():
         langs.negotiate(('de', 'fr-FR'), strict=False)
     assert [len(cache) for cache in caches] == before
 
-    info = parse_language_tag.cache_info()
-    assert info.currsize <= info.maxsize
-
 
 @pytest.mark.parametrize('value, message', [
     ('', 'At least one language is expected.'),

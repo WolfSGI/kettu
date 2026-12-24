@@ -128,6 +128,8 @@
 - `Link.from_string()` requires the target to be between angle brackets.
 - `CORSPolicy` rejects `credentials=True` with the `*` origin.
 - `Language.language` is a `LanguageTag` instead of a `langcodes.Language`.
+- `Language`: a tag must start with a language of 2 or 3 letters, as required
+  by RFC 5646. `a1`, `1901` or `Latn` alone are refused.
 - `BodyT` moved from `kettu.response` to `kettu.types`. The type variable `F`
   is removed.
 - `orjson` is not a dependency anymore.
@@ -183,6 +185,9 @@
   A quality of 1 is left out, as `MediaType` does.
 - `Accept-Language`: every language sent by the clients was kept in memory
   forever. This could be used to exhaust the memory of the server.
+- `Accept-Language`: a tag of a few thousand characters raised a
+  `RecursionError`. The tags are not parsed by `langcodes` anymore.
+- `Language`: the region of `zh-cmn-419` was ignored.
 - `Accept`, `Accept-Language`: `q=1` and `q=0` were rejected.
 - `Accept`, `Accept-Language`: `q=.2` is supported. It is not valid, but it is
   sent by the default client of java.
