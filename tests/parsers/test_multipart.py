@@ -1,8 +1,10 @@
+import codecs
 import encodings
 import pytest
 from io import BufferedRandom, BytesIO
+from kettu.constants import WEB_CHARSETS
 from kettu.exceptions import ContentTooLarge, ParsingException
-from kettu.parsers.multipart import SUPPORTED_CHARSETS, Multipart
+from kettu.parsers.multipart import Multipart, charset_key
 
 
 def parse(*parts: bytes, chunk_size: int | None = None, **options):
@@ -127,8 +129,10 @@ def test_multipart_text_field_with_content_type(content_type, raw):
     ('utf-16', 'utf-16'),
     ('utf-16le', 'utf-16-le'),
     ('utf-16be', 'utf-16-be'),
+    ('latin9', 'iso-8859-15'),
+    ('mac-roman', 'mac-roman'),
 ])
-def test_multipart_supported_charsets(charset, encoding):
+def test_multipart_any_charset_by_default(charset, encoding):
     assert parse(
         b'Content-Disposition: form-data; name="a"\r\n'
         b'Content-Type: text/plain; charset=' + charset.encode() +
@@ -143,13 +147,22 @@ def test_multipart_ascii_charset():
     ) == [('a', 'foo')]
 
 
+@pytest.mark.parametrize('charset', [b'nope', b'zlib', b'"a\x00b"'])
+def test_multipart_unknown_charset(charset):
+    with pytest.raises(ParsingException):
+        parse(
+            b'Content-Disposition: form-data; name="a"\r\n'
+            b'Content-Type: text/plain; charset=' + charset + b'\r\n\r\nfoo'
+        )
+
+
 @pytest.mark.parametrize('charset', [
-    b'nope', b'punycode', b'idna', b'utf-7', b'unicode_escape', b'zlib',
-    b'"a\x00b"',
+    b'nope', b'punycode', b'latin-1', b'zlib', b'"a\x00b"',
 ])
-def test_multipart_unsupported_charset(charset):
+def test_multipart_refused_charset(charset):
     # Rejected as soon as the headers are read: no data is buffered.
-    parser = Multipart('multipart/form-data; boundary=foo')
+    parser = Multipart(
+        'multipart/form-data; boundary=foo', charsets=['utf-8'])
     with pytest.raises(ParsingException) as exc:
         parser.feed_data(
             b'--foo\r\nContent-Disposition: form-data; name="a"\r\n'
@@ -179,21 +192,28 @@ def test_multipart_custom_charsets():
     assert str(exc.value) == 'Charset is not supported.'
 
 
-def test_multipart_extended_charsets():
-    parser = Multipart(
-        'multipart/form-data; boundary=foo',
-        charsets=SUPPORTED_CHARSETS | {'iso-8859-15'}
-    )
-    parser.feed_data(text_part('latin9', b'\xa4'))
-    assert parser.form == [('a', '€')]
-
-
-@pytest.mark.parametrize('charsets', [(), ['latin-1']])
+@pytest.mark.parametrize('charsets', [None, (), ['latin-1']])
 def test_multipart_undeclared_charset_is_always_utf8(charsets):
     parser = Multipart(
         'multipart/form-data; boundary=foo', charsets=charsets)
     parser.feed_data(b'--foo\r\n' + field('a', 'é') + b'\r\n--foo--\r\n')
     assert parser.form == [('a', 'é')]
+
+
+def test_multipart_web_charsets():
+    # All known to python, and listed once.
+    for charset in WEB_CHARSETS:
+        codecs.lookup(charset)
+    assert len(set(map(charset_key, WEB_CHARSETS))) == len(WEB_CHARSETS)
+
+    content_type = 'multipart/form-data; boundary=foo'
+    parser = Multipart(content_type, charsets=WEB_CHARSETS)
+    parser.feed_data(text_part('sjis', '日本'.encode('shift-jis')))
+    assert parser.form == [('a', '日本')]
+    for charset in ('punycode', 'utf-7', 'unicode_escape'):
+        with pytest.raises(ParsingException):
+            Multipart(content_type, charsets=WEB_CHARSETS).feed_data(
+                text_part(charset, b'foo'))
 
 
 def test_multipart_custom_charsets_unknown_name():
@@ -205,12 +225,13 @@ def test_multipart_custom_charsets_unknown_name():
         parser.feed_data(text_part('nope', b'foo'))
 
 
-def test_multipart_unsupported_charsets_are_not_cached():
+def test_multipart_refused_charsets_are_not_cached():
     # Names chosen by the client must not reach the cache of the codecs.
     for charset in ('kettu-unknown', 'kettu-other'):
         with pytest.raises(ParsingException):
-            Multipart('multipart/form-data; boundary=foo').feed_data(
-                text_part(charset, b'foo'))
+            Multipart(
+                'multipart/form-data; boundary=foo', charsets=['utf-8']
+            ).feed_data(text_part(charset, b'foo'))
     assert not [name for name in encodings._cache if 'kettu' in name]
 
 

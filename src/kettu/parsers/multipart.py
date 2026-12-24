@@ -9,19 +9,6 @@ from kettu.exceptions import ContentTooLarge, ParsingException
 from kettu.headers.content_type import ContentType
 
 
-# The charset is chosen by the client: some of the codecs known to python
-# are slow enough to block a server ('punycode' takes a quadratic time).
-SUPPORTED_CHARSETS = frozenset((
-    "ascii",
-    "cp1252",
-    "iso8859-1",
-    "utf-16",
-    "utf-16-be",
-    "utf-16-le",
-    "utf-8",
-))
-
-
 MAX_PARTS = 1000
 
 # In bytes, for all the texts and the headers of the form.
@@ -60,8 +47,11 @@ class Multipart:
     `close` must be called once all the data has been fed: this is the only
     way to detect a truncated body.
 
-    `charsets` are the charsets a text part can declare, under any of their
-    aliases. A part that does not declare any is always decoded as UTF-8.
+    `charsets` restricts the charsets a text part can declare, under any of
+    their aliases. By default, a part can use any codec known to python. The
+    client chooses it, and at least one is slow enough to block a server
+    ('punycode'): a framework should give a list, such as `WEB_CHARSETS`. A
+    part that does not declare any charset is always decoded as UTF-8.
 
     `ContentTooLarge` is raised if there are more parts than `max_parts`, or
     more text than `max_text_size`. A file larger than `max_file_memory`
@@ -89,6 +79,7 @@ class Multipart:
         "_current_is_tempfile",
     )
 
+    _charsets: frozenset[str] | None
     # A buffer for a text, a file with additional attributes otherwise.
     _current: t.Any
     _current_headers: dict[bytes, bytes]
@@ -100,13 +91,15 @@ class Multipart:
             self,
             content_type: str,
             *,
-            charsets: t.Iterable[str] = SUPPORTED_CHARSETS,
+            charsets: t.Iterable[str] | None = None,
             max_parts: int = MAX_PARTS,
             max_text_size: int = MAX_TEXT_SIZE,
             max_file_memory: int = MAX_FILE_MEMORY,
             use_tempfiles: bool = True
     ) -> None:
-        self._charsets = frozenset(map(charset_key, charsets))
+        self._charsets = (
+            None if charsets is None
+            else frozenset(map(charset_key, charsets)))
         try:
             self._parser = Parser(self, content_type.encode())
         except ValueError as exc:
@@ -187,7 +180,10 @@ class Multipart:
             charset = "utf-8"
             if declared := parsed.options.get("charset"):
                 charset = charset_key(declared)
-                if charset not in self._charsets:
+                if (
+                        self._charsets is not None and
+                        charset not in self._charsets
+                ):
                     raise ParsingException("Charset is not supported.")
             self._current_charset = charset
             self._current = bytearray()
@@ -226,8 +222,14 @@ class Multipart:
                 self._current.filename = str(id(self._current))
             self.form.append((name, self._current))
         else:
-            self.form.append(
-                (name, self._current.decode(self._current_charset)))
+            try:
+                value = self._current.decode(self._current_charset)
+            except LookupError as exc:
+                if self._charsets is not None:
+                    # A mistake in the given list, not in the request.
+                    raise
+                raise ParsingException("Charset is not supported.") from exc
+            self.form.append((name, value))
         self._current = None
 
     def on_body_complete(self) -> None:

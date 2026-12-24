@@ -64,10 +64,10 @@
 - Empty fields are kept, as `(name, "")`.
 - A part is a file if it has a `filename`. Without one, a `text/*` part is a
   string, decoded with its own charset. Other types are still file objects.
-- The charset of a text part must be UTF-8, UTF-16, ASCII, ISO-8859-1 or
-  Windows-1252. Any other one raises `ParsingException`: some of the codecs
-  known to python are slow enough to block a server. The `charsets` argument
-  replaces this list: `Multipart(..., charsets=SUPPORTED_CHARSETS | {"sjis"})`.
+- An unknown charset raises `ParsingException`. The `charsets` argument
+  restricts those a text part can use: `Multipart(..., charsets=["utf-8"])`.
+  Without it, a client can use 'punycode', which is slow enough to block a
+  server: `kettu.constants.WEB_CHARSETS` has the encodings of the browsers.
 - A form is limited to 1000 parts (`max_parts`) and 1 MiB of text
   (`max_text_size`). `ContentTooLarge` is raised beyond.
 - A file larger than 64 KiB (`max_file_memory`) is a temporary file instead of

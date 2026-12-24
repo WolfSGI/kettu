@@ -117,3 +117,15 @@ def test_cookies_valid_attributes():
     assert cookie.as_header() == (
         '__Host-a.b_c=x; Domain=x-y.fr; Path=/a b/%C3%A9,"=:~')
     assert HeaderCookie('a', 'b', path=None).as_header() == 'a=b'
+
+
+def test_cookies_already_serialized():
+    cookies = Cookies()
+    cookies['sid'] = 'sid=abc; Path=/; HttpOnly'
+    cookies.set('a', 'b')
+    assert list(cookies.as_headers()) == [
+        'sid=abc; Path=/; HttpOnly', 'a=b; Path=/']
+
+    cookies['sid'] = 'sid=abc\r\nX: y'
+    with pytest.raises(ValueError):
+        list(cookies.as_headers())

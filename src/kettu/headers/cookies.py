@@ -2,7 +2,8 @@ import re
 from collections.abc import Iterator
 from typing import Any
 from biscuits import Cookie as BaseCookie, parse
-from kettu.headers.utils import is_http_token, text_guard
+from kettu.headers.utils import (
+    is_http_token, prevent_injection, text_guard)
 
 
 # RFC 6265 § 4.1.1 : a semicolon would start another attribute.
@@ -27,12 +28,16 @@ def wire_to_text(value: str) -> str:
         return value
 
 
-def serialize_cookie(cookie: BaseCookie) -> str:
+def serialize_cookie(cookie: BaseCookie | str) -> str:
     """The value of a Set-Cookie header, in UTF-8.
 
     biscuits only escapes the value: the rest is checked here, since it can
     be modified at any time.
     """
+    if isinstance(cookie, str):
+        # Already serialized, like the cookies of `http_session`.
+        return prevent_injection(cookie)
+
     if not is_http_token(cookie.name):
         raise ValueError(f"Invalid cookie name: {cookie.name!r}.")
     for attribute in (cookie.path, cookie.domain, cookie.samesite):
@@ -67,7 +72,7 @@ class Cookie(BaseCookie):
         return self.as_header()
 
 
-class Cookies(dict[str, Cookie]):
+class Cookies(dict[str, BaseCookie | str]):
     """A Cookies management class, built on top of biscuits."""
 
     def set(self, name: str, *args: Any, **kwargs: Any) -> None:
