@@ -176,6 +176,17 @@ assert cookies == {"theme": "dark", "lang": "fr"}
 If a name comes twice, the last one wins. What is not a pair is ignored: a
 `Cookie` header is never malformed.
 
+A semicolon always separates two cookies, and nothing else does. The values are
+unescaped, whether they were written by python or by a script with
+`encodeURIComponent`:
+
+```python
+cookies = Cookies.from_string(r'a="x\073y"; b=x%3By; c=x,y; d=100%')
+assert cookies == {"a": "x;y", "b": "x;y", "c": "x,y", "d": "100%"}
+```
+
+The size of the header is not limited: the server does it.
+
 A server sends cookies with attributes. `Cookies` holds those of a response:
 
 ```python

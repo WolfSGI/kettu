@@ -84,6 +84,56 @@ def test_cookies_from_string_encoding(header, expected):
     assert Cookies.from_string(header) == expected
 
 
+
+@pytest.mark.parametrize('header, expected', [
+    ('a=1;b=2; c = 3 ;', {'a': '1', 'b': '2', 'c': '3'}),
+    ('a=; b=""', {'a': '', 'b': ''}),
+    ('a=b=c', {'a': 'b=c'}),
+    ('a=1; a=2', {'a': '2'}),
+    # Not a pair
+    ('a; ;b=1', {'b': '1'}),
+])
+def test_cookies_from_string_pairs(header, expected):
+    assert Cookies.from_string(header) == expected
+
+
+@pytest.mark.parametrize('header, expected', [
+    # A comma does not separate anything.
+    ('a=x,y=z; b=1', {'a': 'x,y=z', 'b': '1'}),
+    ('a={"k":1,"l":2}; b=1', {'a': '{"k":1,"l":2}', 'b': '1'}),
+    # A quote does not hide the next cookies.
+    ('a="x; b=1', {'a': '"x', 'b': '1'}),
+    ('a=x"; b=1; c="', {'a': 'x"', 'b': '1', 'c': '"'}),
+])
+def test_cookies_from_string_separators(header, expected):
+    assert Cookies.from_string(header) == expected
+
+
+@pytest.mark.parametrize('header, expected', [
+    (r'a="x\"y\\z"', r'x"y\z'),
+    (r'a="x\073y"', 'x;y'),
+    ('a=x%3By%20z', 'x;y z'),
+    ('a=caf%C3%A9', 'café'),
+    # Not escaped
+    ('a=100%', '100%'),
+    ('a=%zz', '%zz'),
+    (r'a="\9\400"', r'\9\400'),
+    ('a="x\\"', 'x\\'),
+    # Only once
+    (r'a="\\073"', r'\073'),
+    ('a=%253B', '%3B'),
+])
+def test_cookies_from_string_unescape(header, expected):
+    assert Cookies.from_string(header + '; b=1') == {'a': expected, 'b': '1'}
+
+
+def test_cookies_from_string_long_header():
+    """The clients can send more than 4096 characters."""
+    expected = {f'c{i}': 'x' * 1500 for i in range(5)} | {'sid': 'abc'}
+    header = '; '.join(f'{name}={value}' for name, value in expected.items())
+    assert Cookies.from_string(header) == expected
+
+
 @pytest.mark.parametrize('name', [
     '', 'a b', 'a;b', 'a=b', 'a,b', 'a"b', 'é', '€', 'a\r\nb', 'a\0'])
 @pytest.mark.parametrize('kind', [Cookie, HeaderCookie])

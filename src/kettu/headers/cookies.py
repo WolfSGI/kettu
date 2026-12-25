@@ -2,13 +2,16 @@ import re
 from collections.abc import Iterator
 from datetime import datetime
 from typing import Any
-from biscuits import Cookie as BaseCookie, parse
+from biscuits import Cookie as BaseCookie
 from kettu.headers.utils import (
-    is_http_token, prevent_injection, text_guard)
+    dequote, is_http_token, prevent_injection, text_guard)
 
 
 # RFC 6265 § 4.1.1 : a semicolon would start another attribute.
 check_attribute = text_guard(re.compile(r"[^ -:<-~]"))
+
+# In a value: '%3B', used by the scripts, and '\073' or '\"', used by python.
+_escaped = re.compile(r'%([0-9A-Fa-f]{2})|\\([0-3][0-7]{2})|\\(["\\])')
 
 
 # A header is made of bytes, but python handles it as a string. Latin-1 is
@@ -27,6 +30,15 @@ def wire_to_text(value: str) -> str:
         return value.encode("latin-1").decode("utf-8")
     except UnicodeError:
         return value
+
+
+def unescape_character(matched: re.Match[str]) -> str:
+    in_hexadecimal, in_octal, character = matched.groups()
+    if in_hexadecimal:
+        return chr(int(in_hexadecimal, 16))
+    if in_octal:
+        return chr(int(in_octal, 8))
+    return character
 
 
 def serialize_cookie(cookie: BaseCookie | str) -> str:
@@ -105,19 +117,29 @@ class Cookie(BaseCookie):
 
 
 class Cookies(dict[str, BaseCookie | str]):
-    """A Cookies management class, built on top of biscuits."""
+    """The cookies of a response, by name."""
 
     def set(self, name: str, *args: Any, **kwargs: Any) -> None:
         self[name] = Cookie(name, *args, **kwargs)
 
     @staticmethod
     def from_string(value: str) -> dict[str, str]:
-        """Parse a Cookie header, which only holds names and values."""
-        cookies = parse(value)
-        # The other values are in ASCII.
-        if "\\" in value or not value.isascii():
-            for name, content in cookies.items():
-                cookies[name] = wire_to_text(content)
+        """Parse a Cookie header, which only holds names and values.
+
+        biscuits is not used here: it silently stops after 4096 characters,
+        and a comma or a quote in a value makes it lose what follows.
+        """
+        cookies = {}
+        # RFC 6265 § 5.4 : a semicolon always separates two cookies, even
+        # between quotes.
+        for pair in value.split(";"):
+            name, has_value, content = pair.partition("=")
+            if not has_value:
+                continue
+            content = dequote(content.strip(" \t"))
+            if "%" in content or "\\" in content:
+                content = _escaped.sub(unescape_character, content)
+            cookies[name.strip(" \t")] = wire_to_text(content)
         return cookies
 
     def as_headers(self) -> Iterator[str]:

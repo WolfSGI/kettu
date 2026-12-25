@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5 (unreleased)
+## 0.5 (2026-12-26)
 
 ### Breaking changes
 
@@ -17,6 +17,12 @@
 
 - `Cookies.set(..., max_age=0)` removes the cookie: `Max-Age=0` was not sent.
   The `max_age` of a `Cookie` is `None` when it is not given, instead of `0`.
+- `Cookies.from_string()` doesn't lose cookies anymore. Those after the 4096th
+  character were ignored, and so were those with a `%` that is not an escape,
+  like `100%`, or with an escaped character that is not ASCII, like `%C3%A9`.
+- `Cookies.from_string()` only separates the cookies with a semicolon. A comma
+  did it too: `a=x,y=z` gave two cookies. A semicolon between quotes did not:
+  a single quote was enough to hide the next cookies.
 
 ## 0.4 (2026-12-25)
 
