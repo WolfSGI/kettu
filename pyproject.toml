@@ -6,17 +6,35 @@ build-backend = "setuptools.build_meta"
 name = "kettu"
 version = "0.4"
 description = "HTTP toolkit: headers, cookies, content negotiation and multipart parsing"
+readme = "README.md"
 license = "MIT"
 authors = [
     {name = "Souheil Chelfouh", email = "trollfot@gmail.com"},
 ]
 requires-python = ">=3.11"
+classifiers = [
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Internet :: WWW/HTTP",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Typing :: Typed",
+]
 dependencies = [
   "biscuits >= 0.3.0",
   "constantdict >= 2025.3",
   "langcodes >= 3.5, < 4",
   "multipart >= 2.0",
 ]
+
+[project.urls]
+Repository = "https://github.com/WolfSGI/kettu"
+Changelog = "https://github.com/WolfSGI/kettu/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 test = [

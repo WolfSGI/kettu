@@ -1,6 +1,6 @@
 graft src
 graft tests
 
-include CHANGELOG.md
+include *.md
 
 global-exclude __pycache__ *.py[cod] *~

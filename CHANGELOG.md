@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4 (unreleased)
+## 0.4 (2026-12-25)
 
 ### Breaking changes
 
@@ -223,6 +223,8 @@
 - `serialize_http_datetime()`: the result depended on the locale.
 - `parse_wsgi_path()`: two leading slashes were kept. Redirecting to such a
   path would lead to another host.
+- `parse_wsgi_path()`: with python 3.12, the segments of the paths sent by the
+  clients were kept in memory forever.
 - `Accept`, `MediaType`, `Languages`, `Language`: the casters rejected their
   own instances.
 - `encode_uri()`: what was already encoded was encoded twice.

@@ -1,3 +1,7 @@
+import gc
+import itertools
+import tracemalloc
+from pathlib import PurePosixPath
 import pytest
 from kettu.exceptions import ParsingException
 from kettu.headers import parse_wsgi_path
@@ -34,3 +38,29 @@ def test_wsgi_path_malformed(raw):
     with pytest.raises(ParsingException) as exc:
         parse_wsgi_path(raw)
     assert str(exc.value) == 'Path is not valid UTF-8.'
+
+
+def test_wsgi_path_is_normalized_like_pathlib():
+    pieces = ('/', '.', '..', 'a', '\n', ' ')
+    for size in range(1, 6):
+        for raw in map(''.join, itertools.product(pieces, repeat=size)):
+            # pathlib keeps two leading slashes, but not three.
+            expected = '/' + raw.lstrip('/') if raw[0] == '/' else raw
+            assert parse_wsgi_path(raw) == str(PurePosixPath(expected)), raw
+
+
+def test_wsgi_path_does_not_keep_the_paths():
+    def memory_after(prefix):
+        for i in range(200):
+            parse_wsgi_path(f'/{prefix}{i}{"x" * 4000}/')
+        gc.collect()
+        return tracemalloc.get_traced_memory()[0]
+
+    tracemalloc.start()
+    try:
+        before = memory_after('a')
+        after = memory_after('b')
+    finally:
+        tracemalloc.stop()
+    # pathlib keeps 800 kB with python 3.12.
+    assert after - before < 100_000

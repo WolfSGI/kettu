@@ -2,7 +2,6 @@ import re
 from urllib.request import parse_http_list
 from urllib.parse import quote, urlsplit, urlunsplit
 from collections.abc import Callable
-from pathlib import PurePosixPath
 from datetime import datetime, timezone
 from email.utils import format_datetime, parsedate_to_datetime
 from kettu.exceptions import ParsingException
@@ -207,14 +206,19 @@ def parse_wsgi_path(path: str) -> str:
         except UnicodeError as exc:
             raise ParsingException("Path is not valid UTF-8.") from exc
         if decoded.startswith("//"):
-            # PurePosixPath keeps two leading slashes. As a redirection, this
-            # would lead to another host.
+            # As a redirection, two leading slashes would lead to another host.
             decoded = "/" + decoded.lstrip("/")
         if (
                 decoded[0] != "/" or decoded[-1] == "/" or
                 "//" in decoded or "/." in decoded
         ):
-            return str(PurePosixPath(decoded))
+            # The same as PurePosixPath, which keeps every segment in memory
+            # forever in python 3.12.
+            root = "/" if decoded[0] == "/" else ""
+            return root + "/".join([
+                segment for segment in decoded.split("/")
+                if segment and segment != "."
+            ]) or "."
         # Most of the paths are already normalized.
         return decoded
     return "/"
