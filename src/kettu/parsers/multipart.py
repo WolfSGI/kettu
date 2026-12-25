@@ -5,7 +5,8 @@ from functools import lru_cache
 from io import BytesIO
 from tempfile import TemporaryFile
 from multipart import (
-    MultipartError, MultipartSegment, ParserLimitReached, PushMultipartParser)
+    MultipartError, MultipartSegment, ParserLimitReached, PushMultipartParser,
+    parse_content_disposition)
 from kettu.exceptions import ContentTooLarge, ParsingException
 from kettu.headers.content_type import ContentType
 from kettu.headers.utils import parse_header
@@ -36,6 +37,16 @@ def charset_key(charset: str) -> str:
     """
     name = normalize_encoding(charset).lower()
     return aliases.get(name, name)
+
+
+def has_name(segment: MultipartSegment) -> bool:
+    """RFC 7578 § 4.2 : the name is required, but it can be empty.
+
+    Outside of its strict mode, the parser gives an empty name to the parts
+    that have none.
+    """
+    disposition = dict(segment.headerlist)["Content-Disposition"]
+    return parse_content_disposition(disposition)[1] is not None
 
 
 def move_to_tempfile(file: t.Any) -> t.Any:
@@ -165,7 +176,10 @@ class Multipart:
                 "Multipart body is malformed: "
                 "Invalid line break in segment header.")
 
-        self._current_name = segment.name or ""
+        if not segment.name and not has_name(segment):
+            raise ParsingException(
+                "Multipart body is malformed: Missing name of a part.")
+        self._current_name = segment.name
         mimetype, charset = "text/plain", None
         content_type = segment.header("Content-Type")
         if content_type:

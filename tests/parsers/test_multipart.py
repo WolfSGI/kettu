@@ -90,6 +90,19 @@ def test_multipart_missing_content_disposition():
         'Missing Content-Disposition segment header.')
 
 
+@pytest.mark.parametrize('disposition', [
+    b'form-data', b'form-data; filename="a.txt"', b'form-data; x="a"'])
+def test_multipart_missing_name(disposition):
+    with pytest.raises(ParsingException) as exc:
+        parse(b'Content-Disposition: ' + disposition + b'\r\n\r\nx')
+    assert str(exc.value) == (
+        'Multipart body is malformed: Missing name of a part.')
+
+
+def test_multipart_empty_name_is_kept():
+    assert parse(field('', 'x')) == [('', 'x')]
+
+
 def test_multipart_file_without_content_type():
     [(name, file)] = parse(
         b'Content-Disposition: form-data; name="pic"; filename="fox"\r\n\r\n'
