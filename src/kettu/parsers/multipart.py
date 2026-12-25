@@ -134,7 +134,7 @@ class Multipart:
             raise ContentTooLarge("Multipart form has too much text.")
 
     def _start_file(
-            self, content_type: bytes, filename: str | None) -> None:
+            self, content_type: str, filename: str | None) -> None:
         self._current_charset = None
         self._current_is_tempfile = False
         self._current = BytesIO()
@@ -179,7 +179,7 @@ class Multipart:
         # Without filename, anything but text is handled as a file too:
         # there is no way to represent it as a string.
         if segment.filename is not None or not mimetype.startswith("text/"):
-            self._start_file(content_type.encode(), segment.filename)
+            self._start_file(content_type, segment.filename)
         else:
             self._start_text(charset)
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5 (unreleased)
+
+### Breaking changes
+
+- The `content_type` of a file in a multipart form is a string, like its
+  `filename`. It was in bytes: remove the `.decode()`.
+
 ## 0.4 (2026-12-25)
 
 ### Breaking changes

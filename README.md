@@ -155,6 +155,7 @@ parser.close()
 (_, title), (_, doc) = parser.form
 assert title == "Report"
 assert doc.filename == "a.txt"
+assert doc.content_type == "text/plain"
 assert doc.read() == b"Hello"
 ```
 

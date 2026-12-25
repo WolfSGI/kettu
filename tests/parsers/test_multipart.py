@@ -69,7 +69,7 @@ def test_multipart_file(disposition, content_type, chunk_size):
     )
     assert name == 'pic'
     assert file.filename == 'fox.png'
-    assert file.content_type == b'image/png'
+    assert file.content_type == 'image/png'
     assert file.size == 3
     assert file.read() == b'\xff\xd8\x00'
 
@@ -97,7 +97,7 @@ def test_multipart_file_without_content_type():
     )
     assert name == 'pic'
     assert file.filename == 'fox'
-    assert file.content_type == b'text/plain'
+    assert file.content_type == 'text/plain'
     assert file.read() == b'\xff\xd8'
 
 
@@ -252,7 +252,7 @@ def test_multipart_non_text_part_without_filename():
         b'Content-Type: application/json\r\n\r\n{"a": 1}'
     )
     assert name == 'data'
-    assert part.content_type == b'application/json'
+    assert part.content_type == 'application/json'
     assert part.read() == b'{"a": 1}'
 
 
@@ -344,7 +344,7 @@ def test_multipart_large_file_is_a_tempfile(size, expected, chunk_size):
     with file:
         assert isinstance(file, expected)
         assert file.filename == 'a'
-        assert file.content_type == b'text/plain'
+        assert file.content_type == 'text/plain'
         assert file.size == size
         assert file.read() == content
 
