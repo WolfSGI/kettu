@@ -87,49 +87,44 @@ A 400 is not always the right answer. HTTP asks a server to ignore:
 - `If-Modified-Since`, if there is an `If-None-Match`, and
   `If-Unmodified-Since`, if there is an `If-Match`.
 
-kettu can't do it for you, since it doesn't know what you are answering:
+`evaluate_conditions` does it for the dates. The range is up to you.
 
-```python
-def modified_since(headers):
-    try:
-        return headers.if_modified_since
-    except ParsingException:
-        return None
+### Answering a 304 or a 412
 
+The conditional headers tell what the client already has. `If-None-Match` and
+`If-Modified-Since` avoid sending it again, with a 304. `If-Match` and
+`If-Unmodified-Since` avoid overwriting the changes of someone else, with a 412.
 
-assert modified_since(WSGIHeaders({"HTTP_IF_MODIFIED_SINCE": "today"})) is None
-```
-
-### Answering a 304
-
-The conditional headers tell what the client already has. An example, for a
-content with an etag and a date:
+`evaluate_conditions` compares them with the etag and the date of the content,
+in the order given by HTTP. It returns the status to answer, or `None` if the
+request has to be processed:
 
 ```python
 from datetime import datetime, timezone
+from kettu.conditions import evaluate_conditions
 from kettu.headers import ETag
-
-
-def is_fresh(headers, etag, last_modified):
-    if headers.if_none_match is not None:
-        return headers.if_none_match.match(etag, weak=True)
-    since = modified_since(headers)
-    return since is not None and last_modified <= since
 
 
 etag = ETag("v2")
 date = datetime(2026, 12, 25, tzinfo=timezone.utc)
 
-assert is_fresh(WSGIHeaders({"HTTP_IF_NONE_MATCH": '"v1", W/"v2"'}), etag, date)
-assert not is_fresh(WSGIHeaders({"HTTP_IF_NONE_MATCH": '"v1"'}), etag, date)
-assert is_fresh(
-    WSGIHeaders({"HTTP_IF_MODIFIED_SINCE": "Fri, 25 Dec 2026 00:00:00 GMT"}),
-    etag, date)
+headers = WSGIHeaders({"HTTP_IF_NONE_MATCH": '"v1", W/"v2"'})
+assert evaluate_conditions(headers, "GET", etag, date) == 304
+
+headers = WSGIHeaders({"HTTP_IF_MATCH": '"v1"'})
+assert evaluate_conditions(headers, "PUT", etag, date) == 412
+
+headers = WSGIHeaders({"HTTP_IF_MODIFIED_SINCE": "today"})
+assert evaluate_conditions(headers, "GET", etag, date) is None
 ```
 
-The header has no microseconds: if your date has some, remove them before you
-compare, with `replace(microsecond=0)`. See also [the etags](headers.md#etag)
-and [the ranges](headers.md#ranges).
+- **Call it before you change anything**, and send the etag and the date in the
+  304 too.
+- **The content must exist.** If it doesn't, an `If-Match` is a 412, and an
+  `If-None-Match` is always satisfied.
+- Give what you have: the etag, the date or both. The microseconds of the date
+  are ignored, since the header has none.
+- `If-Range` is not evaluated: see [the ranges](headers.md#ranges).
 
 ### The headers received several times
 
@@ -235,3 +230,9 @@ An abstract class. Call `super().__init__()` if you write an `__init__`.
 
 `merge_headers(pairs)`: a dict whose names are in lower case. The values of a
 same name are joined.
+
+### `kettu.conditions.evaluate_conditions`
+
+`evaluate_conditions(headers, method, etag=None, last_modified=None)`: 304, 412
+or `None`, as an `HTTPStatus`. `headers` is a `RequestHeaders`. A malformed etag
+raises a `ParsingException`, a malformed date is ignored.

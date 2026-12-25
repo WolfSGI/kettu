@@ -252,6 +252,7 @@ Those that convert or check their value:
 | Attribute | Accepts |
 |-----------|---------|
 | `content_type`                                 | a text or a `ContentType` |
+| `content_disposition`                          | a text, sent as it is, or a `ContentDisposition` |
 | `etag`                                         | a text or an `ETag` |
 | `links`                                        | a text or several `Link` |
 | `location`, `content_location`                 | a URL, encoded by `encode_uri` |
@@ -268,7 +269,7 @@ The others are texts:
   `content_security_policy`, `content_security_policy_report_only`,
   `permissions_policy`, `referrer_policy`, `vary`, `www_authenticate`;
 - replaced by `add`: `access_control_allow_credentials`,
-  `access_control_allow_origin`, `content_disposition`, `content_range`,
+  `access_control_allow_origin`, `content_range`,
   `cross_origin_embedder_policy`, `cross_origin_opener_policy`,
   `cross_origin_resource_policy`, `server`, `strict_transport_security`,
   `x_content_type_options`, `x_frame_options`.

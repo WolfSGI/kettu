@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kettu"
-version = "0.5"
+version = "0.6"
 description = "HTTP toolkit: headers, cookies, content negotiation and multipart parsing"
 readme = "README.md"
 license = "MIT"

@@ -1,5 +1,7 @@
 import re
+from base64 import b64decode
 from typing import NamedTuple
+from kettu.exceptions import ParsingException
 
 
 # The value is either a quoted string or anything up to the next comma.
@@ -7,6 +9,23 @@ auth_params_reg = re.compile(
     r'(?<![\w*-])([\w*-]+)[ \t]*=[ \t]*(?:"((?:[^"\\]|\\.)*)"|([^\s,"]*))',
     re.ASCII
 )
+
+
+class BasicAuthParams(NamedTuple):
+    username: str
+    password: str
+
+    @classmethod
+    def from_string(cls, value: str) -> 'BasicAuthParams':
+        """Decode the credentials of a 'basic' scheme (RFC 7617)."""
+        try:
+            decoded = b64decode(value, validate=True).decode("utf-8")
+        except ValueError as exc:
+            raise ParsingException("Credentials are malformed.") from exc
+        username, separator, password = decoded.partition(":")
+        if not separator:
+            raise ParsingException("Credentials are malformed.")
+        return cls(username, password)
 
 
 class DigestAuthParams(NamedTuple):

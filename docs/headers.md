@@ -11,6 +11,7 @@ They work alone: you don't need `RequestHeaders` to parse a value.
 | the query string                    | [`Query`](#query) |
 | `Cookie`, or to write `Set-Cookie`  | [`Cookies`](#cookies) |
 | `Authorization`                     | [`Authorization`](#authorization) |
+| to write `Content-Disposition`      | [`ContentDisposition`](#contentdisposition) |
 | `ETag`, `If-Match`, `If-None-Match` | [`ETag`](#etag) and [`ETags`](#etags) |
 | `Range`                             | [`Ranges`](#ranges) |
 | `Link`                              | [`Link` and `Links`](#link-and-links) |
@@ -253,22 +254,23 @@ except ValueError as exc:
 ## Authorization
 
 A named tuple: the `scheme`, in lower case, and the `credentials`, as they were
-received. kettu doesn't decode them:
+received. `BasicAuthParams` decodes those of the `basic` scheme:
 
 ```python
-from base64 import b64decode
-from kettu.headers import Authorization
+from kettu.headers import Authorization, BasicAuthParams
 
 
 scheme, credentials = Authorization.from_string("Basic QW5hOnMzY3JldA==")
 assert scheme == "basic"
 assert credentials == "QW5hOnMzY3JldA=="
-assert b64decode(credentials).decode().partition(":") == ("Ana", ":", "s3cret")
+
+username, password = BasicAuthParams.from_string(credentials)
+assert (username, password) == ("Ana", "s3cret")
+assert is_refused(BasicAuthParams.from_string, "s3cret")
 ```
 
-`b64decode` raises a `binascii.Error`, a `ValueError`, if the client sent
-something else, and `decode` a `UnicodeDecodeError`: catch them. The credentials
-can also be empty, for a header such as `Bearer`.
+Check the scheme first: the credentials of another one are malformed for
+`BasicAuthParams`. They can also be empty, for a header such as `Bearer`.
 
 With `Digest`, the credentials are a `DigestAuthParams`, a named tuple with an
 attribute for each parameter. A missing one is `None`, and an unknown one is
@@ -288,8 +290,35 @@ Its attributes are `realm`, `username`, `uri`, `algorithm`, `nonce`, `nc`,
 default. The quotes are removed, but the backslashes of an escaped value are
 kept: the client computed its digest with them.
 
-Nothing is verified: this is the work of the application. `from_string` never
-fails, so check what you need.
+Nothing is verified: this is the work of the application.
+`Authorization.from_string` never fails, so check what you need.
+
+## ContentDisposition
+
+Tell a browser to save a content instead of showing it, and under which name:
+
+```python
+from kettu.headers import ContentDisposition
+
+
+assert ContentDisposition("attachment", "invoice.pdf").as_header() == (
+    'attachment; filename="invoice.pdf"')
+assert ContentDisposition("attachment", "10 €.pdf").as_header() == (
+    "attachment; filename=\"10 _.pdf\"; filename*=UTF-8''10%20%E2%82%AC.pdf")
+```
+
+A browser reads `filename*`, and the simplified name is for the older clients.
+**Any filename is accepted**, even with quotes or newlines: it can come from a
+user. Don't write this header by hand with such a name.
+
+With `inline`, the content is shown, and the name is only used if the user saves
+it.
+
+### API
+
+- `ContentDisposition(disposition, filename=None)`. It can't be modified.
+- `as_header()`: a `ValueError` is raised if the disposition is not a token.
+- `caster(value)`: a text is not checked.
 
 ## ETag
 
@@ -352,7 +381,7 @@ assert ETags.from_string("*").match(ETag("anything"))
 `*` matches any etag: it means "if the content exists". With `If-None-Match: *`,
 a `PUT` only creates, and never replaces.
 
-[An example with a 304](request.md#answering-a-304) is on the page of the
+[An example with a 304](request.md#answering-a-304-or-a-412) is on the page of the
 request.
 
 ### API

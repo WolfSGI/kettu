@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6 (unreleased)
+
+### Added
+
+- `ContentDisposition`, to write this header with any filename. A quote in the
+  name could add parameters to the header, and `€` could not be sent.
+  `ResponseHeaders.content_disposition` accepts it. It still accepts a text.
+- `kettu.conditions.evaluate_conditions`: tell if the conditional headers of a
+  request lead to a 304 or to a 412.
+- `BasicAuthParams.from_string`, to decode the credentials of the `basic`
+  scheme. `Authorization` still gives them as they were received.
+
 ## 0.5 (2026-12-26)
 
 ### Breaking changes

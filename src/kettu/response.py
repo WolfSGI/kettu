@@ -3,7 +3,8 @@ from collections.abc import Callable, Iterator, Mapping, MutableMapping
 from functools import lru_cache
 from typing import Any, overload
 from kettu.headers import (
-    Cookie, Cookies, ContentType, ETag, Links, encode_uri)
+    ContentDisposition, ContentType, Cookie, Cookies, ETag, Links,
+    encode_uri)
 from kettu.headers.casters import (
     cast_http_datetime, cast_integer, cast_quoted_list, cast_retry_after)
 from kettu.headers.utils import check_header_name, prevent_injection
@@ -144,7 +145,8 @@ class ResponseHeaders(MutableMapping[str, str], metaclass=HeadersMeta):
     clear_site_data = header_property(
         'Clear-Site-Data', multiple=True, caster=cast_quoted_list)
     content_disposition = header_property(
-        'Content-Disposition', multiple=False)
+        'Content-Disposition', multiple=False,
+        caster=ContentDisposition.caster)
     content_encoding = header_property('Content-Encoding', multiple=True)
     content_language = header_property('Content-Language', multiple=True)
     content_length = header_property(

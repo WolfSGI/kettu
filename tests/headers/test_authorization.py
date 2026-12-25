@@ -1,4 +1,7 @@
-from kettu.headers import Authorization, DigestAuthParams
+import pytest
+from base64 import b64encode
+from kettu.exceptions import ParsingException
+from kettu.headers import Authorization, BasicAuthParams, DigestAuthParams
 
 
 def test_authorization_header():
@@ -104,3 +107,25 @@ def test_authorization_digest_quoted_values():
 def test_authorization_digest_malformed():
     for value in ('Digest', 'Digest foo', 'Digest ,,=', 'Digest realm="a'):
         assert Authorization.from_string(value).scheme == 'digest'
+
+
+@pytest.mark.parametrize('credentials', [
+    ('Ana', 's3cret'), ('', ''), ('Ana', 'a:b'), ('Zoé', '€')])
+def test_basic_credentials(credentials):
+    encoded = b64encode(':'.join(credentials).encode()).decode()
+    scheme, received = Authorization.from_string(f'Basic {encoded}')
+    assert (scheme, received) == ('basic', encoded)
+    assert BasicAuthParams.from_string(received) == credentials
+
+
+@pytest.mark.parametrize('value', [
+    '',
+    'QW5h',  # no colon
+    'QW5hOnMzY3JldA',  # no padding
+    'QW5h OnM=',
+    'é',
+    '/zo=',  # not UTF-8
+])
+def test_basic_credentials_malformed(value):
+    with pytest.raises(ParsingException):
+        BasicAuthParams.from_string(value)
