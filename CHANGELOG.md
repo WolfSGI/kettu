@@ -8,6 +8,9 @@
   `filename`. It was in bytes: remove the `.decode()`.
 - A part of a multipart form without a `name` raises a `ParsingException`. It
   was accepted, with an empty name. An explicit `name=""` still is.
+- The `Cookie` header is read by kettu itself, no longer by `biscuits`, which
+  still writes the cookies. Only a semicolon separates two cookies, and it
+  always does, even between quotes. See below for what this fixes.
 
 ### Added
 
@@ -17,12 +20,13 @@
 
 - `Cookies.set(..., max_age=0)` removes the cookie: `Max-Age=0` was not sent.
   The `max_age` of a `Cookie` is `None` when it is not given, instead of `0`.
-- `Cookies.from_string()` doesn't lose cookies anymore. Those after the 4096th
-  character were ignored, and so were those with a `%` that is not an escape,
-  like `100%`, or with an escaped character that is not ASCII, like `%C3%A9`.
-- `Cookies.from_string()` only separates the cookies with a semicolon. A comma
-  did it too: `a=x,y=z` gave two cookies. A semicolon between quotes did not:
-  a single quote was enough to hide the next cookies.
+- `Cookies.from_string()` doesn't lose cookies anymore. `biscuits` ignored:
+  - those after the 4096th character of the whole header;
+  - those with a `%` that is not an escape, like `100%`, or with an escaped
+    character that is not ASCII, like `%C3%A9`;
+  - those that follow a quote that is never closed.
+- `Cookies.from_string()` keeps the commas in the values. `a=x,y=z` gave two
+  cookies.
 
 ## 0.4 (2026-12-25)
 
