@@ -175,6 +175,12 @@ Python 3.11 and 3.12, the unknown names are also kept in memory.
 give your own list, such as `charsets=["utf-8"]`. A field with another charset
 raises a `ParsingException`.
 
+## Going further
+
+[The documentation](https://github.com/WolfSGI/kettu/blob/main/docs/README.md)
+explains the concepts and gives the API, part by part: the headers of a request
+and of a response, the negotiation, each header, and the multipart parser.
+
 ## Also included
 
 - `ETags` and `Ranges`, for conditional and partial requests,

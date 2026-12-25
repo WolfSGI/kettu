@@ -6,6 +6,17 @@
 
 - The `content_type` of a file in a multipart form is a string, like its
   `filename`. It was in bytes: remove the `.decode()`.
+- A part of a multipart form without a `name` raises a `ParsingException`. It
+  was accepted, with an empty name. An explicit `name=""` still is.
+
+### Added
+
+- A documentation, in `docs`, whose examples are executed by the tests.
+
+### Fixed
+
+- `Cookies.set(..., max_age=0)` removes the cookie: `Max-Age=0` was not sent.
+  The `max_age` of a `Cookie` is `None` when it is not given, instead of `0`.
 
 ## 0.4 (2026-12-25)
 
