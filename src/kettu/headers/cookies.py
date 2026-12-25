@@ -1,5 +1,6 @@
 import re
 from collections.abc import Iterator
+from datetime import datetime
 from typing import Any
 from biscuits import Cookie as BaseCookie, parse
 from kettu.headers.utils import (
@@ -44,6 +45,9 @@ def serialize_cookie(cookie: BaseCookie | str) -> str:
         if attribute:
             check_attribute(attribute)
 
+    # biscuits leaves out a null max_age. Only our own class tells it from a
+    # missing one.
+    is_removed = isinstance(cookie, Cookie) and cookie.max_age == 0
     if not cookie.value.isascii():
         # biscuits writes each character as a single byte.
         cookie = BaseCookie(
@@ -53,17 +57,45 @@ def serialize_cookie(cookie: BaseCookie | str) -> str:
             domain=cookie.domain,
             secure=cookie.secure,
             httponly=cookie.httponly,
-            max_age=cookie.max_age,
+            max_age=cookie.max_age or 0,
             expires=cookie.expires,
             samesite=cookie.samesite,
         )
-    return BaseCookie.__str__(cookie)
+    header: str = BaseCookie.__str__(cookie)
+    return header + "; Max-Age=0" if is_removed else header
 
 
 class Cookie(BaseCookie):
     """A cookie of a response."""
 
     header_name = "Set-Cookie"
+
+    def __init__(
+            self,
+            name: str,
+            value: str,
+            path: str | None = "/",
+            domain: str | None = None,
+            secure: bool = False,
+            httponly: bool = False,
+            max_age: int | None = None,
+            expires: datetime | None = None,
+            samesite: str | None = None,
+    ):
+        super().__init__(
+            name, value, path, domain, secure, httponly, max_age or 0,
+            expires, samesite)
+        self._max_age = max_age
+
+    @property
+    def max_age(self) -> int | None:
+        """In seconds. 0 removes the cookie, None is a missing value."""
+        return self._max_age
+
+    @max_age.setter
+    def max_age(self, value: int | None) -> None:
+        BaseCookie.max_age.__set__(self, value or 0)
+        self._max_age = value
 
     def as_header(self) -> str:
         return serialize_cookie(self)

@@ -119,6 +119,37 @@ def test_cookies_valid_attributes():
     assert HeaderCookie('a', 'b', path=None).as_header() == 'a=b'
 
 
+@pytest.mark.parametrize('value, header', [
+    ('', 'a=""'), ('b', 'a=b'), ('é', r'a="\303\251"')])
+def test_cookie_null_max_age(value, header):
+    """This is how a cookie is removed."""
+    cookies = Cookies()
+    cookies.set('a', value, max_age=0)
+    assert list(cookies.as_headers()) == [header + '; Path=/; Max-Age=0']
+
+
+def test_cookie_without_max_age():
+    for cookie in (HeaderCookie('a', 'é'), HeaderCookie('a', 'é', max_age=None)):
+        assert cookie.max_age is None
+        assert cookie.as_header() == r'a="\303\251"; Path=/'
+
+
+def test_cookie_max_age_modified_later():
+    cookie = HeaderCookie('a', 'b')
+    cookie.max_age = 5
+    assert cookie.as_header() == 'a=b; Max-Age=5; Path=/'
+    cookie.max_age = 0
+    assert cookie.as_header() == 'a=b; Path=/; Max-Age=0'
+    cookie.max_age = None
+    assert cookie.as_header() == 'a=b; Path=/'
+
+
+def test_cookie_positional_arguments():
+    expires = datetime(2030, 1, 1, tzinfo=timezone.utc)
+    arguments = 'a', 'b', '/x', 'x.fr', True, True, 5, expires, 'Lax'
+    assert str(HeaderCookie(*arguments)) == str(Cookie(*arguments))
+
+
 def test_cookies_already_serialized():
     cookies = Cookies()
     cookies['sid'] = 'sid=abc; Path=/; HttpOnly'
