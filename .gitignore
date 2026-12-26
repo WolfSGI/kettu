@@ -26,3 +26,6 @@ htmlcov/
 
 # Local files
 Claude outputs/
+
+# Documentation site
+docs/_build/
