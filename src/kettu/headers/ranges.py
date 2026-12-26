@@ -88,6 +88,6 @@ class Ranges(NamedTuple):
         if not separator:
             raise ParsingException("Missing range unit, e.g. 'bytes='")
         return cls(
-            unit=unit,
+            unit=unit.strip().lower(),
             values=tuple(parse_range(spec) for spec in values.split(','))
         )

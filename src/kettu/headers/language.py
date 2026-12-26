@@ -1,5 +1,6 @@
 import re
 from collections.abc import Sequence
+from functools import lru_cache
 from typing import Any, NamedTuple, TypeVar
 from langcodes.data_dicts import (
     LANGUAGE_REPLACEMENTS, LIKELY_SUBTAGS, TERRITORY_REPLACEMENTS)
@@ -44,11 +45,15 @@ class LanguageTag(NamedTuple):
         return '-'.join(subtag for subtag in subtags if subtag is not None)
 
 
+@lru_cache(maxsize=256)
 def parse_language_tag(value: str) -> LanguageTag:
     """Parse and normalize a BCP 47 language tag.
 
     `langcodes` only gives the data. Its own parser is recursive: it fails
     with a `RecursionError` on a tag of a few thousand characters.
+
+    The same tags always come back. The cache must stay bounded, since the
+    clients choose them.
     """
     value = value.lower().replace("_", "-")
     # Some replacements apply to a whole tag: 'zh-min-nan' gives 'nan'.

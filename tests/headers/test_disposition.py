@@ -10,6 +10,8 @@ from kettu.response import ResponseHeaders
     ('a"b', "attachment; filename=\"a_b\"; filename*=UTF-8''a%22b"),
     ('a\\b', "attachment; filename=\"a_b\"; filename*=UTF-8''a%5Cb"),
     ('5%41', "attachment; filename=\"5_41\"; filename*=UTF-8''5%2541"),
+    # From `os.listdir`, for a name that is not in UTF-8.
+    ('\udce9.txt', "attachment; filename=\"_.txt\"; filename*=UTF-8''%3F.txt"),
     ('a\r\nb', "attachment; filename=\"a__b\"; filename*=UTF-8''a%0D%0Ab"),
 ])
 def test_disposition_as_header(filename, header):

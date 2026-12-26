@@ -1,5 +1,5 @@
 import pytest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from biscuits import Cookie
 from kettu.headers import Cookie as HeaderCookie, Cookies
 
@@ -198,6 +198,31 @@ def test_cookie_positional_arguments():
     expires = datetime(2030, 1, 1, tzinfo=timezone.utc)
     arguments = 'a', 'b', '/x', 'x.fr', True, True, 5, expires, 'Lax'
     assert str(HeaderCookie(*arguments)) == str(Cookie(*arguments))
+
+
+@pytest.mark.parametrize('value, header', [
+    ('a%20b', 'a=a%2520b'),
+    ('%C3%A9', 'a=%25C3%25A9'),
+    ('100%', 'a=100%25'),
+    ('é%41', r'a="\303\251%2541"'),
+])
+@pytest.mark.parametrize('kind', [Cookie, HeaderCookie])
+def test_cookie_percent_is_read_back(kind, value, header):
+    cookies = Cookies()
+    cookies['a'] = kind('a', value)
+    assert list(cookies.as_headers()) == [header + '; Path=/']
+    assert Cookies.from_string(header) == {'a': value}
+
+
+@pytest.mark.parametrize('kind', [Cookie, HeaderCookie])
+def test_cookie_expires_is_written_in_utc(kind):
+    cookies = Cookies()
+    noon = datetime(2030, 1, 1, 12)
+    for tz, hour in (
+            (None, 12), (timezone.utc, 12), (timezone(timedelta(hours=5)), 7)):
+        cookies['a'] = kind('a', 'b', expires=noon.replace(tzinfo=tz))
+        assert list(cookies.as_headers()) == [
+            f'a=b; Expires=Tue, 01 Jan 2030 {hour:02}:00:00 GMT; Path=/']
 
 
 def test_cookies_already_serialized():

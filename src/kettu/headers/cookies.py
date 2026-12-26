@@ -1,6 +1,6 @@
 import re
 from collections.abc import Iterator
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 from biscuits import Cookie as BaseCookie
 from kettu.headers.utils import (
@@ -57,23 +57,28 @@ def serialize_cookie(cookie: BaseCookie | str) -> str:
         if attribute:
             check_attribute(attribute)
 
+    expires = cookie.expires
+    if expires is not None and expires.tzinfo is not None:
+        # biscuits writes the hour as it is, always followed by GMT.
+        expires = expires.astimezone(timezone.utc)
+
+    # '%41' would be read as 'A'. And biscuits writes each character as a
+    # single byte.
+    value = text_to_wire(cookie.value.replace("%", "%25"))
+    header: str = BaseCookie.__str__(BaseCookie(
+        cookie.name,
+        value,
+        path=cookie.path,
+        domain=cookie.domain,
+        secure=cookie.secure,
+        httponly=cookie.httponly,
+        max_age=cookie.max_age or 0,
+        expires=expires,
+        samesite=cookie.samesite,
+    ))
     # biscuits leaves out a null max_age. Only our own class tells it from a
     # missing one.
     is_removed = isinstance(cookie, Cookie) and cookie.max_age == 0
-    if not cookie.value.isascii():
-        # biscuits writes each character as a single byte.
-        cookie = BaseCookie(
-            cookie.name,
-            text_to_wire(cookie.value),
-            path=cookie.path,
-            domain=cookie.domain,
-            secure=cookie.secure,
-            httponly=cookie.httponly,
-            max_age=cookie.max_age or 0,
-            expires=cookie.expires,
-            samesite=cookie.samesite,
-        )
-    header: str = BaseCookie.__str__(cookie)
     return header + "; Max-Age=0" if is_removed else header
 
 

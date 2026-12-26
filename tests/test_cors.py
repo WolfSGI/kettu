@@ -52,6 +52,12 @@ def test_preflight_other_origin():
     ]
 
 
+def test_preflight_without_origin():
+    policy = CORSPolicy(origin='https://a.example', methods=['GET'])
+    assert list(policy.preflight(acr_method='PUT')) == [
+        ('Access-Control-Allow-Methods', 'GET')]
+
+
 def test_credentials_require_an_explicit_origin():
     with pytest.raises(ValueError) as exc:
         CORSPolicy(credentials=True)

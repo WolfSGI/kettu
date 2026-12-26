@@ -2,6 +2,12 @@
 
 ## 0.6 (unreleased)
 
+### Breaking changes
+
+- The `%` of a cookie value is escaped: `a%20b` was written as it is, and read
+  back as `a b`. If you encoded your values before giving them to `Cookies`,
+  don't do it anymore.
+
 ### Added
 
 - `ContentDisposition`, to write this header with any filename. A quote in the
@@ -11,6 +17,18 @@
   request lead to a 304 or to a 412.
 - `BasicAuthParams.from_string`, to decode the credentials of the `basic`
   scheme. `Authorization` still gives them as they were received.
+
+### Changed
+
+- `Accept-Language` is parsed and negotiated faster: the tags already seen are
+  kept, up to 256 of them.
+- `CORSPolicy.preflight` yields the same headers, in another order.
+
+### Fixed
+
+- The `expires` of a cookie is converted to UTC. The hour was written as it is,
+  whatever its timezone was.
+- `Ranges.unit` is in lower case: `Bytes=0-1` was not recognized.
 
 ## 0.5 (2026-12-26)
 

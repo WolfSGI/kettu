@@ -222,10 +222,11 @@ one it has.
 
 ### What a cookie can contain
 
-Any text is accepted as a value: it is escaped, and written in UTF-8. The name
-must be a token, without spaces nor semicolons, and the `path`, `domain` and
-`samesite` can't have a semicolon. This is checked when the cookie is written,
-by a `ValueError`:
+Any text is accepted as a value: it is escaped, and written in UTF-8. Don't
+encode it yourself: `%20` would be written `%2520`, and read back as `%20`. The
+name must be a token, without spaces nor semicolons, and the `path`, `domain`
+and `samesite` can't have a semicolon. This is checked when the cookie is
+written, by a `ValueError`:
 
 ```python
 cookies = Cookies()
@@ -248,8 +249,9 @@ except ValueError as exc:
 - `Cookies.as_headers()`: yield the values of the `Set-Cookie` headers.
 - `Cookie(name, value, path="/", domain=None, secure=False, httponly=False,
   max_age=None, expires=None, samesite=None)`: `max_age` is a number of
-  seconds, `0` to remove the cookie, and `expires` a `datetime`. `as_header()` gives the value of the
-  header.
+  seconds, `0` to remove the cookie, and `expires` a `datetime`,
+  in any timezone. A naive one is read as UTC. `as_header()` gives the value of
+  the header.
 
 ## Authorization
 
@@ -448,7 +450,8 @@ assert (status, headers.content_range) == (416, "bytes */11")
 
 ### What is up to you
 
-- **The unit is not checked**: ignore the header if it is not `bytes`.
+- **The unit is not checked**: ignore the header if it is not `bytes`. It is
+  always in lower case.
 - **The number of ranges is not limited.** A client can ask a thousand times for
   the whole content. `resolve(size, merge=True)` joins those that overlap or
   touch each other. You can also answer with the whole content, as above: a

@@ -30,7 +30,8 @@ class ContentDisposition:
         header = f'{self.disposition}; filename="{simplified}"'
         if simplified != self.filename:
             # RFC 8187. It takes precedence over the simplified one.
-            header += f"; filename*=UTF-8''{quote(self.filename, safe='')}"
+            encoded = quote(self.filename, safe="", errors="replace")
+            header += f"; filename*=UTF-8''{encoded}"
         return header
 
     def __str__(self) -> str:

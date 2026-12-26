@@ -27,6 +27,11 @@ def test_range():
     )
 
 
+def test_range_unit_is_case_insensitive():
+    """RFC 9110 § 14.1"""
+    assert Ranges.from_string("Bytes =0-1") == Ranges.from_string("bytes=0-1")
+
+
 def test_ranges():
     rg = Ranges.from_string("bytes=500-999, 1000-1499")
     assert len(rg.values) == 2
